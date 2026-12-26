@@ -31,12 +31,33 @@ export interface Expense {
   updatedAt: number;
 }
 
-/** Persistent Group model (Phase 3+) */
+/** Completed settlement record (Phase 5+) */
+export interface Settlement {
+  id: string;
+  fromMemberId: string;
+  toMemberId: string;
+  /** Monetary amount in integer paise */
+  amount: number;
+  createdAt: number;
+  note?: string;
+}
+
+/** Deterministic suggested payment (never persisted as completed) */
+export interface SettlementSuggestion {
+  id: string;
+  fromMemberId: string;
+  toMemberId: string;
+  /** Suggested amount in integer paise */
+  amount: number;
+}
+
+/** Persistent Group model (Phase 3–5+) */
 export interface Group {
   id: string;
   name: string;
   members: Member[];
   expenses: Expense[];
+  settlements: Settlement[];
   createdAt: number;
   updatedAt: number;
 }

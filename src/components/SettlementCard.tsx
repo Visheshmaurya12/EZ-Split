@@ -2,27 +2,41 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { AmountDisplay } from '@/components/AmountDisplay';
+import { CustomButton } from '@/components/CustomButton';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { Layout, Radius, Spacing } from '@/constants/layout';
 import { Colors, Typography } from '@/constants/theme';
-import type { CurrencyCode, SettlementTransaction } from '@/types';
-import { DEFAULT_CURRENCY } from '@/utils/formatCurrency';
+import type { CurrencyCode } from '@/types';
+import { DEFAULT_CURRENCY, formatPaise } from '@/utils/formatCurrency';
+import { getInitials } from '@/utils/id';
 
 export interface SettlementCardProps {
-  transaction: SettlementTransaction;
+  fromName: string;
+  toName: string;
+  amountPaise: number;
   currency?: CurrencyCode;
+  onMarkAsPaid?: () => void;
+  isSubmitting?: boolean;
 }
 
 /**
- * Displays a directional settlement transfer: Person A -> Person B with payment amount.
+ * Displays a suggested settlement transfer: Payer -> Receiver with amount and Mark as Paid action.
  */
 export function SettlementCard({
-  transaction,
+  fromName,
+  toName,
+  amountPaise,
   currency = DEFAULT_CURRENCY,
+  onMarkAsPaid,
+  isSubmitting = false,
 }: SettlementCardProps) {
-  const involvesUserReceiving = transaction.toMemberName === 'You';
-  const involvesUserPaying = transaction.fromMemberName === 'You';
+  const involvesUserReceiving = toName.trim().toLowerCase() === 'you';
+  const involvesUserPaying = fromName.trim().toLowerCase() === 'you';
+  const amountColor = involvesUserReceiving
+    ? Colors.primaryAccent
+    : involvesUserPaying
+      ? Colors.danger
+      : Colors.primaryText;
 
   return (
     <View style={styles.card}>
@@ -30,12 +44,12 @@ export function SettlementCard({
         {/* Payer */}
         <View style={styles.personCol}>
           <MemberAvatar
-            initials={transaction.fromInitials}
+            initials={getInitials(fromName)}
             size="md"
             highlighted={involvesUserPaying}
           />
           <Text style={styles.personName} numberOfLines={1}>
-            {transaction.fromMemberName}
+            {fromName}
           </Text>
           <View style={[styles.roleBadge, styles.paysBadge]}>
             <Text style={[styles.roleText, { color: Colors.danger }]}>Pays</Text>
@@ -44,12 +58,9 @@ export function SettlementCard({
 
         {/* Arrow & Amount */}
         <View style={styles.centerCol}>
-          <AmountDisplay
-            amount={transaction.amount}
-            currency={currency}
-            tone={involvesUserReceiving ? 'positive' : involvesUserPaying ? 'negative' : 'neutral'}
-            size="medium"
-          />
+          <Text style={[styles.amountText, { color: amountColor }]} numberOfLines={1}>
+            {formatPaise(amountPaise, currency)}
+          </Text>
           <View style={styles.arrowTrack}>
             <View style={styles.arrowLine} />
             <Ionicons name="arrow-forward" size={16} color={Colors.primaryAccent} />
@@ -59,18 +70,34 @@ export function SettlementCard({
         {/* Receiver */}
         <View style={styles.personCol}>
           <MemberAvatar
-            initials={transaction.toInitials}
+            initials={getInitials(toName)}
             size="md"
             highlighted={involvesUserReceiving}
           />
           <Text style={styles.personName} numberOfLines={1}>
-            {transaction.toMemberName}
+            {toName}
           </Text>
           <View style={[styles.roleBadge, styles.receivesBadge]}>
             <Text style={[styles.roleText, { color: Colors.primaryAccent }]}>Receives</Text>
           </View>
         </View>
       </View>
+
+      <Text style={styles.instructionText}>
+        {fromName} pays {toName} {formatPaise(amountPaise, currency)}
+      </Text>
+
+      {onMarkAsPaid ? (
+        <CustomButton
+          label="Mark as Paid"
+          onPress={onMarkAsPaid}
+          loading={isSubmitting}
+          disabled={isSubmitting}
+          size="sm"
+          leftIcon="checkmark-circle-outline"
+          fullWidth
+        />
+      ) : null}
     </View>
   );
 }
@@ -82,6 +109,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
     padding: Layout.cardPadding,
+    gap: Spacing.md,
   },
   participantsRow: {
     flexDirection: 'row',
@@ -114,9 +142,13 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   centerCol: {
-    flex: 1.1,
+    flex: 1.15,
     alignItems: 'center',
     gap: Spacing.xs,
+  },
+  amountText: {
+    ...Typography.amountMedium,
+    fontWeight: '700',
   },
   arrowTrack: {
     flexDirection: 'row',
@@ -127,5 +159,10 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 1.5,
     backgroundColor: Colors.border,
+  },
+  instructionText: {
+    ...Typography.caption,
+    color: Colors.secondaryText,
+    textAlign: 'center',
   },
 });

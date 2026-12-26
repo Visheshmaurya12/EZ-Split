@@ -16,13 +16,25 @@ import type { Member } from '@/types';
 import { calculateGroupSummary } from '@/utils/calculations';
 import { formatPaise } from '@/utils/formatCurrency';
 import { getInitials } from '@/utils/id';
+import { calculateSettlementSummary } from '@/utils/settlement';
+
+function formatSignedPaise(paise: number): string {
+  if (paise > 0) {
+    return `+${formatPaise(paise)}`;
+  }
+  if (paise < 0) {
+    return `-${formatPaise(Math.abs(paise))}`;
+  }
+  return formatPaise(0);
+}
 
 export function MembersScreen() {
   const router = useRouter();
   const { groupId } = useLocalSearchParams<{ groupId?: string }>();
   const { activeGroupId, getGroupById, addMember, removeMember } = useAppData();
 
-  const targetId = typeof groupId === 'string' && groupId.length > 0 ? groupId : activeGroupId;
+  const targetId =
+    typeof groupId === 'string' && groupId.length > 0 ? groupId : activeGroupId;
   const group = getGroupById(targetId);
 
   const [showAddForm, setShowAddForm] = useState(false);
@@ -34,10 +46,15 @@ export function MembersScreen() {
     [group]
   );
 
-  if (!group || !summary) {
+  const settlementSummary = useMemo(
+    () => (group ? calculateSettlementSummary(group) : null),
+    [group]
+  );
+
+  if (!group || !summary || !settlementSummary) {
     return (
       <ScreenContainer edges={['top', 'bottom', 'left', 'right']}>
-        <AppHeader title="Members" showBackButton />
+        <AppHeader title="Member Balances" showBackButton />
         <EmptyState
           iconName="alert-circle-outline"
           title="Group not found"
@@ -49,7 +66,20 @@ export function MembersScreen() {
     );
   }
 
-  const hasExpenses = group.expenses.length > 0;
+  const membershipLocked =
+    group.expenses.length > 0 || (group.settlements?.length ?? 0) > 0;
+
+  const handleToggleAddForm = () => {
+    if (membershipLocked) {
+      Alert.alert(
+        'Membership Locked',
+        'New members cannot be added after expenses or settlements have been recorded, because equal expense shares would change.'
+      );
+      return;
+    }
+    setShowAddForm((prev) => !prev);
+    setInputError(undefined);
+  };
 
   const handleAddMember = () => {
     const result = addMember(group.id, newMemberName);
@@ -64,10 +94,10 @@ export function MembersScreen() {
   };
 
   const handleRemoveMember = (member: Member) => {
-    if (hasExpenses) {
+    if (membershipLocked) {
       Alert.alert(
-        'Cannot Remove Member',
-        'Removing a member is disabled once expenses are recorded because it would change historical expense shares.'
+        'Membership Locked',
+        'Members cannot be removed once expenses or settlements are recorded, as this would alter historical shares and balances.'
       );
       return;
     }
@@ -96,18 +126,21 @@ export function MembersScreen() {
         rightElement={
           <CustomButton
             label={showAddForm ? 'Close' : 'Add Member'}
-            onPress={() => {
-              setShowAddForm((prev) => !prev);
-              setInputError(undefined);
-            }}
+            onPress={handleToggleAddForm}
             size="sm"
-            variant={showAddForm ? 'secondary' : 'primary'}
-            leftIcon={showAddForm ? 'close' : 'person-add-outline'}
+            variant={membershipLocked || showAddForm ? 'secondary' : 'primary'}
+            leftIcon={
+              membershipLocked
+                ? 'lock-closed-outline'
+                : showAddForm
+                  ? 'close'
+                  : 'person-add-outline'
+            }
           />
         }
       />
 
-      {showAddForm ? (
+      {showAddForm && !membershipLocked ? (
         <View style={styles.addCard}>
           <CustomInput
             label="New Member Name"
@@ -140,13 +173,20 @@ export function MembersScreen() {
           title="No members yet"
           description="Add friends to this group to split expenses."
           actionLabel="Add Member"
-          onActionPress={() => setShowAddForm(true)}
+          onActionPress={handleToggleAddForm}
         />
       ) : (
         <View style={styles.memberList}>
           {summary.memberDetails.map((detail, index) => {
-            const isPositive = detail.balancePaise > 0;
-            const isNegative = detail.balancePaise < 0;
+            const memberId = detail.member.id;
+            const originalBalance = detail.balancePaise;
+            const made = settlementSummary.paymentsMade[memberId] ?? 0;
+            const received = settlementSummary.paymentsReceived[memberId] ?? 0;
+            const outstanding =
+              settlementSummary.outstandingBalances[memberId] ?? originalBalance;
+
+            const isPositive = outstanding > 0;
+            const isNegative = outstanding < 0;
             const statusColor = isPositive
               ? Colors.primaryAccent
               : isNegative
@@ -159,7 +199,7 @@ export function MembersScreen() {
                 : 'Settled';
 
             return (
-              <View key={detail.member.id} style={styles.memberCard}>
+              <View key={memberId} style={styles.memberCard}>
                 <View style={styles.cardTopRow}>
                   <MemberAvatar
                     initials={getInitials(detail.member.name)}
@@ -172,7 +212,7 @@ export function MembersScreen() {
                       {detail.member.name}
                     </Text>
                     <Text style={[styles.statusLabel, { color: statusColor }]}>
-                      {statusLabel}: {formatPaise(Math.abs(detail.balancePaise))}
+                      {statusLabel}: {formatPaise(Math.abs(outstanding))}
                     </Text>
                   </View>
 
@@ -183,39 +223,62 @@ export function MembersScreen() {
                     accessibilityLabel={`Remove ${detail.member.name}`}
                     style={({ pressed }) => [
                       styles.removeBtn,
-                      hasExpenses && styles.removeBtnDisabled,
+                      membershipLocked && styles.removeBtnDisabled,
                       pressed && styles.pressed,
                     ]}
                   >
                     <Ionicons
-                      name="trash-outline"
-                      size={17}
-                      color={hasExpenses ? Colors.secondaryText : Colors.danger}
+                      name={membershipLocked ? 'lock-closed-outline' : 'trash-outline'}
+                      size={16}
+                      color={membershipLocked ? Colors.secondaryText : Colors.danger}
                     />
                   </Pressable>
                 </View>
 
-                <View style={styles.metricsRow}>
-                  <View style={styles.metricBox}>
-                    <Text style={styles.metricLabel}>Contributed</Text>
-                    <Text style={styles.metricValue}>
-                      {formatPaise(detail.contributedPaise)}
-                    </Text>
+                {/* Expense & Settlement Breakdown */}
+                <View style={styles.metricsGrid}>
+                  <View style={styles.metricsRow}>
+                    <View style={styles.metricBox}>
+                      <Text style={styles.metricLabel}>Contributed</Text>
+                      <Text style={styles.metricValue}>
+                        {formatPaise(detail.contributedPaise)}
+                      </Text>
+                    </View>
+                    <View style={styles.metricDivider} />
+                    <View style={styles.metricBox}>
+                      <Text style={styles.metricLabel}>Equal Share</Text>
+                      <Text style={styles.metricValue}>
+                        {formatPaise(detail.sharePaise)}
+                      </Text>
+                    </View>
+                    <View style={styles.metricDivider} />
+                    <View style={styles.metricBox}>
+                      <Text style={styles.metricLabel}>Original</Text>
+                      <Text style={styles.metricValue}>
+                        {formatSignedPaise(originalBalance)}
+                      </Text>
+                    </View>
                   </View>
-                  <View style={styles.metricDivider} />
-                  <View style={styles.metricBox}>
-                    <Text style={styles.metricLabel}>Equal Share</Text>
-                    <Text style={styles.metricValue}>
-                      {formatPaise(detail.sharePaise)}
-                    </Text>
-                  </View>
-                  <View style={styles.metricDivider} />
-                  <View style={styles.metricBox}>
-                    <Text style={styles.metricLabel}>Net Balance</Text>
-                    <Text style={[styles.metricValue, { color: statusColor }]}>
-                      {isPositive ? '+' : isNegative ? '-' : ''}
-                      {formatPaise(Math.abs(detail.balancePaise))}
-                    </Text>
+
+                  <View style={styles.metricsHorizontalDivider} />
+
+                  <View style={styles.metricsRow}>
+                    <View style={styles.metricBox}>
+                      <Text style={styles.metricLabel}>Paid Back</Text>
+                      <Text style={styles.metricValue}>{formatPaise(made)}</Text>
+                    </View>
+                    <View style={styles.metricDivider} />
+                    <View style={styles.metricBox}>
+                      <Text style={styles.metricLabel}>Received</Text>
+                      <Text style={styles.metricValue}>{formatPaise(received)}</Text>
+                    </View>
+                    <View style={styles.metricDivider} />
+                    <View style={styles.metricBox}>
+                      <Text style={styles.metricLabel}>Outstanding</Text>
+                      <Text style={[styles.metricValue, { color: statusColor }]}>
+                        {formatSignedPaise(outstanding)}
+                      </Text>
+                    </View>
                   </View>
                 </View>
               </View>
@@ -277,19 +340,25 @@ const styles = StyleSheet.create({
   },
   removeBtnDisabled: {
     backgroundColor: Colors.elevatedSurface,
-    opacity: 0.6,
+    opacity: 0.7,
   },
   pressed: {
     opacity: 0.75,
   },
-  metricsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  metricsGrid: {
     backgroundColor: Colors.elevatedSurface,
     borderRadius: Radius.md,
     borderWidth: 1,
     borderColor: Colors.border,
+  },
+  metricsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingVertical: Spacing.sm + 2,
+  },
+  metricsHorizontalDivider: {
+    height: 1,
+    backgroundColor: Colors.border,
   },
   metricBox: {
     flex: 1,

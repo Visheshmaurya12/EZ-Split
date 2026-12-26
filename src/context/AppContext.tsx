@@ -7,9 +7,16 @@ import {
   initializeAppData,
   saveAppData,
 } from '@/services/storage';
-import type { Expense, Group, Member } from '@/types';
+import type {
+  Expense,
+  Group,
+  Member,
+  Settlement,
+  SettlementSuggestion,
+} from '@/types';
 import { MAX_SAFE_PAISE } from '@/utils/formatCurrency';
 import { generateUniqueId, normalizeName } from '@/utils/id';
+import { validateSettlement } from '@/utils/settlement';
 
 export interface ExpenseInput {
   title: string;
@@ -45,6 +52,12 @@ export interface AppContextValue {
     input: ExpenseInput
   ) => ActionResult<Expense>;
   deleteExpense: (groupId: string, expenseId: string) => ActionResult;
+  recordSettlement: (
+    groupId: string,
+    suggestion: SettlementSuggestion,
+    note?: string
+  ) => ActionResult<Settlement>;
+  undoSettlement: (groupId: string, settlementId: string) => ActionResult;
   setActiveGroup: (groupId: string | null) => void;
   clearAllData: () => Promise<void>;
 }
@@ -156,6 +169,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         name: trimmedName,
         members,
         expenses: [],
+        settlements: [],
         createdAt: now,
         updatedAt: now,
       };
@@ -203,6 +217,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: 'Group not found.' };
       }
 
+      if (group.expenses.length > 0 || group.settlements.length > 0) {
+        return {
+          ok: false,
+          error:
+            'Members cannot be added once expenses or settlements are recorded, as equal shares would change.',
+        };
+      }
+
       const normalized = normalizeName(trimmed);
       const duplicate = group.members.some(
         (m) => normalizeName(m.name) === normalized
@@ -242,6 +264,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: 'Group not found.' };
       }
 
+      if (group.expenses.length > 0 || group.settlements.length > 0) {
+        return {
+          ok: false,
+          error:
+            'Members cannot be added once expenses or settlements are recorded, as equal shares would change.',
+        };
+      }
+
       const normalized = normalizeName(trimmed);
       const duplicate = group.members.some(
         (m) => m.id !== memberId && normalizeName(m.name) === normalized
@@ -269,11 +299,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: 'Group not found.' };
       }
 
-      if (group.expenses.length > 0) {
+      if (group.expenses.length > 0 || group.settlements.length > 0) {
         return {
           ok: false,
           error:
-            'Members cannot be removed once a group has recorded expenses, as this would alter historical expense shares.',
+            'Members cannot be added once expenses or settlements are recorded, as equal shares would change.',
+        };
+      }
+
+      if (group.expenses.length > 0 || group.settlements.length > 0) {
+        return {
+          ok: false,
+          error:
+            'Members cannot be removed once a group has recorded expenses or settlements, as this would alter historical shares.',
         };
       }
 
@@ -291,6 +329,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const group = state.groups.find((g) => g.id === groupId);
       if (!group) {
         return { ok: false, error: 'Group not found.' };
+      }
+
+      if (group.expenses.length > 0 || group.settlements.length > 0) {
+        return {
+          ok: false,
+          error:
+            'Members cannot be added once expenses or settlements are recorded, as equal shares would change.',
+        };
       }
 
       const trimmedTitle = input.title.trim();
@@ -344,6 +390,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const group = state.groups.find((g) => g.id === groupId);
       if (!group) {
         return { ok: false, error: 'Group not found.' };
+      }
+
+      if (group.expenses.length > 0 || group.settlements.length > 0) {
+        return {
+          ok: false,
+          error:
+            'Members cannot be added once expenses or settlements are recorded, as equal shares would change.',
+        };
       }
 
       const existing = group.expenses.find((e) => e.id === expenseId);
@@ -400,6 +454,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: 'Group not found.' };
       }
 
+      if (group.expenses.length > 0 || group.settlements.length > 0) {
+        return {
+          ok: false,
+          error:
+            'Members cannot be added once expenses or settlements are recorded, as equal shares would change.',
+        };
+      }
+
       const exists = group.expenses.some((e) => e.id === expenseId);
       if (!exists) {
         return { ok: false, error: 'Expense record not found.' };
@@ -408,6 +470,63 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dispatch({
         type: 'DELETE_EXPENSE',
         payload: { groupId, expenseId, updatedAt: Date.now() },
+      });
+      return { ok: true };
+    },
+    [state.groups]
+  );
+
+  const recordSettlement = useCallback(
+    (
+      groupId: string,
+      suggestion: SettlementSuggestion,
+      note?: string
+    ): ActionResult<Settlement> => {
+      const group = state.groups.find((g) => g.id === groupId) ?? null;
+      const validation = validateSettlement(
+        group,
+        suggestion.fromMemberId,
+        suggestion.toMemberId,
+        suggestion.amount
+      );
+      if (!validation.ok) {
+        return { ok: false, error: validation.error };
+      }
+
+      const now = Date.now();
+      const trimmedNote = note?.trim();
+      const newSettlement: Settlement = {
+        id: generateUniqueId('stl'),
+        fromMemberId: suggestion.fromMemberId,
+        toMemberId: suggestion.toMemberId,
+        amount: suggestion.amount,
+        createdAt: now,
+        note: trimmedNote ? trimmedNote : undefined,
+      };
+
+      dispatch({
+        type: 'ADD_SETTLEMENT',
+        payload: { groupId, settlement: newSettlement, updatedAt: now },
+      });
+      return { ok: true, data: newSettlement };
+    },
+    [state.groups]
+  );
+
+  const undoSettlement = useCallback(
+    (groupId: string, settlementId: string): ActionResult => {
+      const group = state.groups.find((g) => g.id === groupId);
+      if (!group) {
+        return { ok: false, error: 'Group not found.' };
+      }
+      const exists = (group.settlements ?? []).some((s) => s.id === settlementId);
+      if (!exists) {
+        return { ok: false, error: 'Settlement record not found.' };
+      }
+
+      dispatch({
+        type: 'DELETE_SETTLEMENT',
+        payload: { groupId, settlementId, updatedAt: Date.now() },
       });
       return { ok: true };
     },
@@ -440,6 +559,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addExpense,
       updateExpense,
       deleteExpense,
+      recordSettlement,
+      undoSettlement,
       setActiveGroup,
       clearAllData,
     }),
@@ -459,6 +580,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addExpense,
       updateExpense,
       deleteExpense,
+      recordSettlement,
+      undoSettlement,
       setActiveGroup,
       clearAllData,
     ]

@@ -1,4 +1,5 @@
-import type { AppData, Expense, Group, Member } from '@/types';
+import type { AppData, Expense, Group, Member, Settlement } from '@/types';
+import { generateSettlementPlan } from '@/utils/settlement';
 
 export interface AppState {
   groups: Group[];
@@ -38,6 +39,14 @@ export type AppAction =
   | {
       type: 'DELETE_EXPENSE';
       payload: { groupId: string; expenseId: string; updatedAt: number };
+    }
+  | {
+      type: 'ADD_SETTLEMENT';
+      payload: { groupId: string; settlement: Settlement; updatedAt: number };
+    }
+  | {
+      type: 'DELETE_SETTLEMENT';
+      payload: { groupId: string; settlementId: string; updatedAt: number };
     }
   | { type: 'SET_ACTIVE_GROUP'; payload: { groupId: string | null } }
   | { type: 'CLEAR_ALL_DATA' }
@@ -103,15 +112,19 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       const { groupId, member, updatedAt } = action.payload;
       return {
         ...state,
-        groups: state.groups.map((group) =>
-          group.id === groupId
-            ? {
-                ...group,
-                members: [...group.members, member],
-                updatedAt,
-              }
-            : group
-        ),
+        groups: state.groups.map((group) => {
+          if (group.id !== groupId) {
+            return group;
+          }
+          if (group.expenses.length > 0 || group.settlements.length > 0) {
+            return group;
+          }
+          return {
+            ...group,
+            members: [...group.members, member],
+            updatedAt,
+          };
+        }),
         storageError: null,
       };
     }
@@ -143,8 +156,8 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           if (group.id !== groupId) {
             return group;
           }
-          // Phase 4 rule: prevent member deletion once a group has recorded expenses
-          if (group.expenses.length > 0) {
+          // Phase 5 rule: prevent member deletion once expenses or settlements exist
+          if (group.expenses.length > 0 || group.settlements.length > 0) {
             return group;
           }
           return {
@@ -219,6 +232,70 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           return {
             ...group,
             expenses: group.expenses.filter((e) => e.id !== expenseId),
+            updatedAt,
+          };
+        }),
+        storageError: null,
+      };
+    }
+
+    case 'ADD_SETTLEMENT': {
+      const { groupId, settlement, updatedAt } = action.payload;
+      return {
+        ...state,
+        groups: state.groups.map((group) => {
+          if (group.id !== groupId) {
+            return group;
+          }
+          if (
+            settlement.id.length === 0 ||
+            settlement.fromMemberId === settlement.toMemberId ||
+            !Number.isInteger(settlement.amount) ||
+            settlement.amount <= 0 ||
+            !Number.isFinite(settlement.createdAt) ||
+            (group.settlements ?? []).some((existing) => existing.id === settlement.id)
+          ) {
+            return group;
+          }
+          const fromExists = group.members.some((m) => m.id === settlement.fromMemberId);
+          const toExists = group.members.some((m) => m.id === settlement.toMemberId);
+          if (!fromExists || !toExists) {
+            return group;
+          }
+          const isCurrentSuggestion = generateSettlementPlan(group).some(
+            (suggestion) =>
+              suggestion.fromMemberId === settlement.fromMemberId &&
+              suggestion.toMemberId === settlement.toMemberId &&
+              suggestion.amount === settlement.amount
+          );
+          if (!isCurrentSuggestion) {
+            return group;
+          }
+          return {
+            ...group,
+            settlements: [settlement, ...(group.settlements ?? [])],
+            updatedAt,
+          };
+        }),
+        storageError: null,
+      };
+    }
+
+    case 'DELETE_SETTLEMENT': {
+      const { groupId, settlementId, updatedAt } = action.payload;
+      return {
+        ...state,
+        groups: state.groups.map((group) => {
+          if (group.id !== groupId) {
+            return group;
+          }
+          const settlements = group.settlements ?? [];
+          if (!settlements.some((s) => s.id === settlementId)) {
+            return group;
+          }
+          return {
+            ...group,
+            settlements: settlements.filter((s) => s.id !== settlementId),
             updatedAt,
           };
         }),

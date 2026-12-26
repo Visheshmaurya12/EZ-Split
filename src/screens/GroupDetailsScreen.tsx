@@ -25,6 +25,7 @@ import type { Expense } from '@/types';
 import { calculateGroupSummary } from '@/utils/calculations';
 import { DEFAULT_CURRENCY, formatPaise } from '@/utils/formatCurrency';
 import { formatTimestampDate, getInitials } from '@/utils/id';
+import { calculateSettlementSummary } from '@/utils/settlement';
 
 export function GroupDetailsScreen() {
   const router = useRouter();
@@ -55,6 +56,11 @@ export function GroupDetailsScreen() {
 
   const summary = useMemo(
     () => (group ? calculateGroupSummary(group) : null),
+    [group]
+  );
+
+  const settlementSummary = useMemo(
+    () => (group ? calculateSettlementSummary(group) : null),
     [group]
   );
 
@@ -96,7 +102,7 @@ export function GroupDetailsScreen() {
     );
   }
 
-  if (!group || !summary) {
+  if (!group || !summary || !settlementSummary) {
     return (
       <ScreenContainer
         isLoading
@@ -170,7 +176,7 @@ export function GroupDetailsScreen() {
     );
   };
 
-  const navigateTo = (pathname: '/add-expense' | '/members') => {
+  const navigateTo = (pathname: '/add-expense' | '/members' | '/settlement-plan') => {
     setMenuVisible(false);
     router.push({ pathname, params: { groupId: group.id } });
   };
@@ -203,26 +209,41 @@ export function GroupDetailsScreen() {
         </View>
         <View style={styles.summaryDivider} />
         <View style={styles.summaryStat}>
-          <Text style={styles.summaryLabel}>Expenses</Text>
-          <Text style={styles.summaryCount}>{summary.expenseCount}</Text>
+          <Text style={styles.summaryLabel}>Settled</Text>
+          <Text style={styles.summaryCount} numberOfLines={1} adjustsFontSizeToFit>
+            {formatPaise(settlementSummary.completedSettlementPaise, DEFAULT_CURRENCY)}
+          </Text>
         </View>
         <View style={styles.summaryDivider} />
         <View style={styles.summaryStat}>
-          <Text style={styles.summaryLabel}>Members</Text>
-          <Text style={styles.summaryCount}>{summary.memberCount}</Text>
+          <Text style={styles.summaryLabel}>Remaining</Text>
+          <Text style={styles.summaryAmount} numberOfLines={1} adjustsFontSizeToFit>
+            {formatPaise(settlementSummary.totalOutstandingPaise, DEFAULT_CURRENCY)}
+          </Text>
         </View>
       </View>
 
       {/* Primary Actions */}
       <View style={styles.actionsGrid}>
-        <CustomButton
-          label="Add Expense"
-          onPress={() =>
-            router.push({ pathname: '/add-expense', params: { groupId: group.id } })
-          }
-          leftIcon="add-circle-outline"
-          fullWidth
-        />
+        <View style={styles.secondaryActionsRow}>
+          <CustomButton
+            label="Add Expense"
+            onPress={() =>
+              router.push({ pathname: '/add-expense', params: { groupId: group.id } })
+            }
+            leftIcon="add-circle-outline"
+            style={styles.halfButton}
+          />
+          <CustomButton
+            label="View Settlement Plan"
+            onPress={() =>
+              router.push({ pathname: '/settlement-plan', params: { groupId: group.id } })
+            }
+            variant="secondary"
+            leftIcon="swap-horizontal-outline"
+            style={styles.halfButton}
+          />
+        </View>
         <View style={styles.secondaryActionsRow}>
           <CustomButton
             label="Member Balances"
@@ -246,7 +267,7 @@ export function GroupDetailsScreen() {
       {/* Member Overview */}
       <SectionHeader
         title="Member Overview"
-        subtitle="Equal share across all current members"
+        subtitle="Outstanding vs original expense balance"
         actionLabel="Details"
         onActionPress={() =>
           router.push({ pathname: '/members', params: { groupId: group.id } })
@@ -254,12 +275,15 @@ export function GroupDetailsScreen() {
       />
       <View style={styles.memberOverviewList}>
         {summary.memberDetails.map((detail, index) => {
-          const isPositive = detail.balancePaise > 0;
-          const isNegative = detail.balancePaise < 0;
+          const originalPaise = detail.balancePaise;
+          const outstandingPaise =
+            settlementSummary.outstandingBalances[detail.member.id] ?? originalPaise;
+          const isPositive = outstandingPaise > 0;
+          const isNegative = outstandingPaise < 0;
           const statusLabel = isPositive
-            ? 'You get'
+            ? 'Gets back'
             : isNegative
-              ? 'You owe'
+              ? 'Owes'
               : 'Settled';
           const statusColor = isPositive
             ? Colors.primaryAccent
@@ -279,8 +303,8 @@ export function GroupDetailsScreen() {
                   {detail.member.name}
                 </Text>
                 <Text style={styles.memberRowMeta} numberOfLines={1}>
-                  Paid {formatPaise(detail.contributedPaise)} • Share{' '}
-                  {formatPaise(detail.sharePaise)}
+                  Original: {originalPaise > 0 ? '+' : originalPaise < 0 ? '-' : ''}
+                  {formatPaise(Math.abs(originalPaise))} • Paid {formatPaise(detail.contributedPaise)}
                 </Text>
               </View>
               <View style={styles.memberRowRight}>
@@ -288,7 +312,7 @@ export function GroupDetailsScreen() {
                   {statusLabel}
                 </Text>
                 <Text style={[styles.memberRowBalance, { color: statusColor }]}>
-                  {formatPaise(Math.abs(detail.balancePaise))}
+                  {formatPaise(Math.abs(outstandingPaise))}
                 </Text>
               </View>
             </View>
@@ -348,6 +372,14 @@ export function GroupDetailsScreen() {
             >
               <Ionicons name="create-outline" size={20} color={Colors.primaryAccent} />
               <Text style={styles.modalOptionText}>Edit Group Name</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => navigateTo('/settlement-plan')}
+              style={({ pressed }) => [styles.modalOption, pressed && styles.modalOptionPressed]}
+            >
+              <Ionicons name="swap-horizontal-outline" size={20} color={Colors.primaryAccent} />
+              <Text style={styles.modalOptionText}>View Settlement Plan</Text>
             </Pressable>
 
             <Pressable

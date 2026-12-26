@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { AppData, Expense, Group, Member } from '@/types';
+import type { AppData, Expense, Group, Member, Settlement } from '@/types';
 
 export const STORAGE_KEY = 'ezsplit.v1';
 export const APP_DATA_VERSION = 1;
@@ -65,6 +65,40 @@ function sanitizeExpense(value: unknown): Expense | null {
   };
 }
 
+function sanitizeSettlement(
+  value: unknown,
+  memberIds: Set<string>
+): Settlement | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  if (
+    typeof value.id !== 'string' ||
+    value.id.length === 0 ||
+    typeof value.fromMemberId !== 'string' ||
+    typeof value.toMemberId !== 'string' ||
+    value.fromMemberId === value.toMemberId ||
+    !memberIds.has(value.fromMemberId) ||
+    !memberIds.has(value.toMemberId) ||
+    typeof value.amount !== 'number' ||
+    !Number.isInteger(value.amount) ||
+    value.amount <= 0 ||
+    typeof value.createdAt !== 'number' ||
+    !Number.isFinite(value.createdAt)
+  ) {
+    return null;
+  }
+
+  return {
+    id: value.id,
+    fromMemberId: value.fromMemberId,
+    toMemberId: value.toMemberId,
+    amount: value.amount,
+    createdAt: value.createdAt,
+    note: typeof value.note === 'string' && value.note.trim() ? value.note.trim() : undefined,
+  };
+}
+
 function sanitizeGroup(value: unknown): Group | null {
   if (!isRecord(value)) {
     return null;
@@ -87,12 +121,24 @@ function sanitizeGroup(value: unknown): Group | null {
   const expenses = value.expenses
     .map(sanitizeExpense)
     .filter((exp): exp is Expense => exp !== null && memberIds.has(exp.payerId));
+  const settlements: Settlement[] = [];
+  const settlementIds = new Set<string>();
+  if (Array.isArray(value.settlements)) {
+    for (const rawSettlement of value.settlements) {
+      const settlement = sanitizeSettlement(rawSettlement, memberIds);
+      if (settlement && !settlementIds.has(settlement.id)) {
+        settlements.push(settlement);
+        settlementIds.add(settlement.id);
+      }
+    }
+  }
 
   return {
     id: value.id,
     name: value.name.trim(),
     members,
     expenses,
+    settlements,
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
   };

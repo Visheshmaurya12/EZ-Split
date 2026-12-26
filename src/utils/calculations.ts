@@ -142,7 +142,7 @@ export function calculateGroupSummary(group: Group): GroupCalculationSummary {
 
 /**
  * Identifies the primary user member in a group ("You" if present, otherwise first member)
- * and returns their net balance in integer paise.
+ * and returns their current outstanding balance in integer paise (factoring in completed settlements).
  */
 export function getUserBalanceInGroup(group: Group): number {
   if (group.members.length === 0 || group.expenses.length === 0) {
@@ -152,7 +152,27 @@ export function getUserBalanceInGroup(group: Group): number {
   const primaryMember =
     group.members.find((m) => m.name.trim().toLowerCase() === 'you') ??
     group.members[0];
-  return summary.balances[primaryMember.id] ?? 0;
+
+  let balance = summary.balances[primaryMember.id] ?? 0;
+  const memberIds = new Set(group.members.map((m) => m.id));
+
+  for (const settlement of group.settlements ?? []) {
+    if (
+      settlement.fromMemberId !== settlement.toMemberId &&
+      memberIds.has(settlement.fromMemberId) &&
+      memberIds.has(settlement.toMemberId) &&
+      Number.isInteger(settlement.amount) &&
+      settlement.amount > 0
+    ) {
+      if (settlement.fromMemberId === primaryMember.id) {
+        balance += settlement.amount;
+      } else if (settlement.toMemberId === primaryMember.id) {
+        balance -= settlement.amount;
+      }
+    }
+  }
+
+  return balance;
 }
 
 /**
