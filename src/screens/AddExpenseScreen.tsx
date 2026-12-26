@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
   Alert,
+  Keyboard,
   Modal,
   Pressable,
   StyleSheet,
@@ -20,42 +21,65 @@ import { ScreenContainer } from '@/components/ScreenContainer';
 import { Layout, Radius, Spacing, TouchTarget } from '@/constants/layout';
 import { Colors, Typography } from '@/constants/theme';
 import { useAppData } from '@/hooks/useAppData';
-import { DEFAULT_CURRENCY, SUPPORTED_CURRENCIES } from '@/utils/formatCurrency';
+import {
+  DEFAULT_CURRENCY,
+  parseRupeesToPaise,
+  SUPPORTED_CURRENCIES,
+} from '@/utils/formatCurrency';
 import { formatTimestampDate, getInitials } from '@/utils/id';
+
+const MAX_TITLE_LENGTH = 80;
 
 export function AddExpenseScreen() {
   const router = useRouter();
-  const { groupId } = useLocalSearchParams<{ groupId?: string }>();
-  const { activeGroupId, getGroupById } = useAppData();
+  const { groupId, expenseId } = useLocalSearchParams<{
+    groupId?: string;
+    expenseId?: string;
+  }>();
+  const { activeGroupId, getGroupById, addExpense, updateExpense, deleteExpense } =
+    useAppData();
 
-  const targetId = typeof groupId === 'string' && groupId.length > 0 ? groupId : activeGroupId;
-  const group = getGroupById(targetId);
+  const targetGroupId =
+    typeof groupId === 'string' && groupId.length > 0 ? groupId : activeGroupId;
+  const group = getGroupById(targetGroupId);
+  const existingExpense =
+    group && typeof expenseId === 'string'
+      ? group.expenses.find((e) => e.id === expenseId) ?? null
+      : null;
 
-  const [amountInput, setAmountInput] = useState('');
-  const [description, setDescription] = useState('');
-  const [selectedPayerId, setSelectedPayerId] = useState<string | null>(
-    group?.members[0]?.id ?? null
+  const isEditMode = existingExpense !== null;
+
+  const [amountInput, setAmountInput] = useState(() =>
+    existingExpense ? (existingExpense.amount / 100).toFixed(2) : ''
   );
-  const [formattedDate] = useState(() => formatTimestampDate(Date.now()));
-  const [notes, setNotes] = useState('');
+  const [description, setDescription] = useState(() =>
+    existingExpense ? existingExpense.title : ''
+  );
+  const [selectedPayerId, setSelectedPayerId] = useState<string | null>(() => {
+    if (existingExpense) {
+      return existingExpense.payerId;
+    }
+    return group?.members[0]?.id ?? null;
+  });
+  const [notes, setNotes] = useState(() => existingExpense?.notes ?? '');
+  const [displayTimestamp] = useState(() =>
+    existingExpense ? existingExpense.createdAt : Date.now()
+  );
   const [pickerVisible, setPickerVisible] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [amountError, setAmountError] = useState<string | undefined>();
   const [descriptionError, setDescriptionError] = useState<string | undefined>();
-
-  const selectedPayer =
-    group?.members.find((m) => m.id === selectedPayerId) ??
-    group?.members[0] ??
-    null;
+  const [payerError, setPayerError] = useState<string | undefined>();
 
   if (!group) {
     return (
       <ScreenContainer edges={['top', 'bottom', 'left', 'right']}>
-        <AppHeader title="Add Expense" showBackButton />
+        <AppHeader title={isEditMode ? 'Edit Expense' : 'Add Expense'} showBackButton />
         <EmptyState
           iconName="alert-circle-outline"
           title="Group not found"
-          description="Select a group first before previewing expense entry."
+          description="Select a valid group before adding or editing an expense."
           actionLabel="Back to Groups"
           onActionPress={() => router.replace('/groups')}
         />
@@ -63,38 +87,120 @@ export function AddExpenseScreen() {
     );
   }
 
+  if (group.members.length === 0) {
+    return (
+      <ScreenContainer edges={['top', 'bottom', 'left', 'right']}>
+        <AppHeader title="Add Expense" subtitle={group.name} showBackButton />
+        <EmptyState
+          iconName="people-outline"
+          title="No members in group"
+          description="Add at least one member to this group before recording an expense."
+          actionLabel="Manage Members"
+          onActionPress={() =>
+            router.replace({ pathname: '/members', params: { groupId: group.id } })
+          }
+        />
+      </ScreenContainer>
+    );
+  }
+
+  const selectedPayer =
+    group.members.find((m) => m.id === selectedPayerId) ?? group.members[0];
+
   const handleSubmit = () => {
-    let valid = true;
-    const numericAmount = Number.parseFloat(amountInput.replace(/,/g, ''));
+    if (isSubmitting) {
+      return;
+    }
+    Keyboard.dismiss();
 
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setAmountError('Enter a valid amount greater than 0.');
-      valid = false;
+    let hasError = false;
+    const parsedAmount = parseRupeesToPaise(amountInput);
+    if (!parsedAmount.ok || !parsedAmount.paise) {
+      setAmountError(parsedAmount.error ?? 'Enter a valid amount.');
+      hasError = true;
     }
 
-    if (!description.trim()) {
+    const trimmedTitle = description.trim();
+    if (!trimmedTitle) {
       setDescriptionError('Expense description is required.');
-      valid = false;
+      hasError = true;
+    } else if (trimmedTitle.length > MAX_TITLE_LENGTH) {
+      setDescriptionError(`Description must be ${MAX_TITLE_LENGTH} characters or fewer.`);
+      hasError = true;
     }
 
-    if (!valid) {
+    if (!selectedPayer) {
+      setPayerError('Select the member who paid.');
+      hasError = true;
+    }
+
+    if (hasError || !parsedAmount.paise || !selectedPayer) {
       return;
     }
 
-    const payerLabel = selectedPayer ? selectedPayer.name : 'Unassigned';
+    setIsSubmitting(true);
+
+    const payload = {
+      title: trimmedTitle,
+      amountPaise: parsedAmount.paise,
+      payerId: selectedPayer.id,
+      notes,
+      createdAt: displayTimestamp,
+    };
+
+    const result =
+      isEditMode && existingExpense
+        ? updateExpense(group.id, existingExpense.id, payload)
+        : addExpense(group.id, payload);
+
+    if (!result.ok) {
+      setIsSubmitting(false);
+      Alert.alert('Could Not Save Expense', result.error ?? 'Please try again.');
+      return;
+    }
+
+    router.back();
+  };
+
+  const handleDelete = () => {
+    if (!existingExpense) {
+      return;
+    }
     Alert.alert(
-      'Coming in Phase 4',
-      `Preview validated: "${description.trim()}" (${SUPPORTED_CURRENCIES[DEFAULT_CURRENCY].symbol}${numericAmount.toFixed(2)}) paid by ${payerLabel} in ${group.name}.\n\nExpense persistence and balance calculations will be implemented in Phase 4.`,
-      [{ text: 'OK', onPress: () => router.back() }]
+      'Delete Expense',
+      `Delete "${existingExpense.title}"? Deleting this expense will recalculate all group balances.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            deleteExpense(group.id, existingExpense.id);
+            router.back();
+          },
+        },
+      ]
     );
   };
 
   return (
     <ScreenContainer keyboardAvoiding edges={['top', 'bottom', 'left', 'right']}>
       <AppHeader
-        title="Add Expense"
-        subtitle={`For ${group.name} • Phase 4 preview`}
+        title={isEditMode ? 'Edit Expense' : 'Add Expense'}
+        subtitle={`For ${group.name}`}
         showBackButton
+        rightElement={
+          isEditMode ? (
+            <Pressable
+              onPress={handleDelete}
+              accessibilityRole="button"
+              accessibilityLabel="Delete expense"
+              style={({ pressed }) => [styles.deleteIconBtn, pressed && styles.pressed]}
+            >
+              <Ionicons name="trash-outline" size={20} color={Colors.danger} />
+            </Pressable>
+          ) : null
+        }
       />
 
       {/* Prominent Amount Input Card */}
@@ -136,6 +242,7 @@ export function AddExpenseScreen() {
           }}
           placeholder="e.g. Dinner, Cab, Groceries"
           leftIcon="receipt-outline"
+          maxLength={MAX_TITLE_LENGTH}
           error={descriptionError}
           returnKeyType="next"
           accessibilityLabel="Expense description"
@@ -145,31 +252,24 @@ export function AddExpenseScreen() {
         <View style={styles.fieldGroup}>
           <Text style={styles.fieldLabel}>Paid By</Text>
           <Pressable
-            onPress={() => {
-              if (group.members.length > 0) {
-                setPickerVisible(true);
-              }
-            }}
+            onPress={() => setPickerVisible(true)}
             accessibilityRole="button"
-            accessibilityLabel={`Paid by ${selectedPayer?.name ?? 'No members'}`}
+            accessibilityLabel={`Paid by ${selectedPayer.name}`}
             style={({ pressed }) => [styles.selectorRow, pressed && styles.pressed]}
           >
-            {selectedPayer ? (
-              <MemberAvatar initials={getInitials(selectedPayer.name)} size="sm" highlighted />
-            ) : null}
-            <Text style={styles.selectorText}>
-              {selectedPayer ? selectedPayer.name : 'No members in group'}
-            </Text>
+            <MemberAvatar initials={getInitials(selectedPayer.name)} size="sm" highlighted />
+            <Text style={styles.selectorText}>{selectedPayer.name}</Text>
             <Ionicons name="chevron-down" size={18} color={Colors.secondaryText} />
           </Pressable>
+          {payerError ? <Text style={styles.errorText}>{payerError}</Text> : null}
         </View>
 
         {/* Date Display */}
         <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Date</Text>
+          <Text style={styles.fieldLabel}>Expense Date</Text>
           <View style={styles.dateDisplayRow}>
             <Ionicons name="calendar-outline" size={18} color={Colors.primaryAccent} />
-            <Text style={styles.dateText}>{formattedDate}</Text>
+            <Text style={styles.dateText}>{formatTimestampDate(displayTimestamp)}</Text>
           </View>
         </View>
 
@@ -187,8 +287,10 @@ export function AddExpenseScreen() {
 
       <View style={styles.footerActions}>
         <CustomButton
-          label="Add Expense"
+          label={isEditMode ? 'Save Changes' : 'Save Expense'}
           onPress={handleSubmit}
+          loading={isSubmitting}
+          disabled={isSubmitting}
           leftIcon="checkmark-circle-outline"
           fullWidth
         />
@@ -196,6 +298,7 @@ export function AddExpenseScreen() {
           label="Cancel"
           onPress={() => router.back()}
           variant="outline"
+          disabled={isSubmitting}
           fullWidth
         />
       </View>
@@ -213,12 +316,13 @@ export function AddExpenseScreen() {
             <Text style={styles.modalTitle}>Who paid for this?</Text>
 
             {group.members.map((member) => {
-              const isSelected = selectedPayer?.id === member.id;
+              const isSelected = selectedPayer.id === member.id;
               return (
                 <Pressable
                   key={member.id}
                   onPress={() => {
                     setSelectedPayerId(member.id);
+                    setPayerError(undefined);
                     setPickerVisible(false);
                   }}
                   style={({ pressed }) => [
@@ -251,6 +355,16 @@ export function AddExpenseScreen() {
 }
 
 const styles = StyleSheet.create({
+  deleteIconBtn: {
+    width: TouchTarget.iconButtonSize,
+    height: TouchTarget.iconButtonSize,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.dangerMuted,
+    borderWidth: 1,
+    borderColor: Colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   amountCard: {
     backgroundColor: Colors.surface,
     borderRadius: Radius.lg,

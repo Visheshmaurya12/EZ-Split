@@ -7,8 +7,17 @@ import {
   initializeAppData,
   saveAppData,
 } from '@/services/storage';
-import type { Group, Member } from '@/types';
+import type { Expense, Group, Member } from '@/types';
+import { MAX_SAFE_PAISE } from '@/utils/formatCurrency';
 import { generateUniqueId, normalizeName } from '@/utils/id';
+
+export interface ExpenseInput {
+  title: string;
+  amountPaise: number;
+  payerId: string;
+  notes?: string;
+  createdAt?: number;
+}
 
 export interface ActionResult<T = void> {
   ok: boolean;
@@ -29,6 +38,13 @@ export interface AppContextValue {
   addMember: (groupId: string, memberName: string) => ActionResult<Member>;
   updateMember: (groupId: string, memberId: string, name: string) => ActionResult;
   removeMember: (groupId: string, memberId: string) => ActionResult;
+  addExpense: (groupId: string, input: ExpenseInput) => ActionResult<Expense>;
+  updateExpense: (
+    groupId: string,
+    expenseId: string,
+    input: ExpenseInput
+  ) => ActionResult<Expense>;
+  deleteExpense: (groupId: string, expenseId: string) => ActionResult;
   setActiveGroup: (groupId: string | null) => void;
   clearAllData: () => Promise<void>;
 }
@@ -253,17 +269,145 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: 'Group not found.' };
       }
 
-      const hasExpense = group.expenses.some((e) => e.payerId === memberId);
-      if (hasExpense) {
+      if (group.expenses.length > 0) {
         return {
           ok: false,
-          error: 'Cannot remove a member who has recorded expenses.',
+          error:
+            'Members cannot be removed once a group has recorded expenses, as this would alter historical expense shares.',
         };
       }
 
       dispatch({
         type: 'REMOVE_MEMBER',
         payload: { groupId, memberId, updatedAt: Date.now() },
+      });
+      return { ok: true };
+    },
+    [state.groups]
+  );
+
+  const addExpense = useCallback(
+    (groupId: string, input: ExpenseInput): ActionResult<Expense> => {
+      const group = state.groups.find((g) => g.id === groupId);
+      if (!group) {
+        return { ok: false, error: 'Group not found.' };
+      }
+
+      const trimmedTitle = input.title.trim();
+      if (!trimmedTitle) {
+        return { ok: false, error: 'Expense description is required.' };
+      }
+      if (trimmedTitle.length > 80) {
+        return { ok: false, error: 'Description must be 80 characters or fewer.' };
+      }
+
+      if (
+        !Number.isInteger(input.amountPaise) ||
+        input.amountPaise <= 0 ||
+        input.amountPaise > MAX_SAFE_PAISE
+      ) {
+        return { ok: false, error: 'Enter a valid positive expense amount.' };
+      }
+
+      const payerExists = group.members.some((m) => m.id === input.payerId);
+      if (!payerExists) {
+        return { ok: false, error: 'Selected payer does not belong to this group.' };
+      }
+
+      const now = Date.now();
+      const trimmedNotes = input.notes?.trim();
+      const newExpense: Expense = {
+        id: generateUniqueId('exp'),
+        title: trimmedTitle,
+        amount: input.amountPaise,
+        payerId: input.payerId,
+        notes: trimmedNotes ? trimmedNotes : undefined,
+        createdAt: input.createdAt ?? now,
+        updatedAt: now,
+      };
+
+      dispatch({
+        type: 'ADD_EXPENSE',
+        payload: { groupId, expense: newExpense, updatedAt: now },
+      });
+      return { ok: true, data: newExpense };
+    },
+    [state.groups]
+  );
+
+  const updateExpense = useCallback(
+    (
+      groupId: string,
+      expenseId: string,
+      input: ExpenseInput
+    ): ActionResult<Expense> => {
+      const group = state.groups.find((g) => g.id === groupId);
+      if (!group) {
+        return { ok: false, error: 'Group not found.' };
+      }
+
+      const existing = group.expenses.find((e) => e.id === expenseId);
+      if (!existing) {
+        return { ok: false, error: 'Expense record not found.' };
+      }
+
+      const trimmedTitle = input.title.trim();
+      if (!trimmedTitle) {
+        return { ok: false, error: 'Expense description is required.' };
+      }
+      if (trimmedTitle.length > 80) {
+        return { ok: false, error: 'Description must be 80 characters or fewer.' };
+      }
+
+      if (
+        !Number.isInteger(input.amountPaise) ||
+        input.amountPaise <= 0 ||
+        input.amountPaise > MAX_SAFE_PAISE
+      ) {
+        return { ok: false, error: 'Enter a valid positive expense amount.' };
+      }
+
+      const payerExists = group.members.some((m) => m.id === input.payerId);
+      if (!payerExists) {
+        return { ok: false, error: 'Selected payer does not belong to this group.' };
+      }
+
+      const now = Date.now();
+      const trimmedNotes = input.notes?.trim();
+      const updatedExpense: Expense = {
+        ...existing,
+        title: trimmedTitle,
+        amount: input.amountPaise,
+        payerId: input.payerId,
+        notes: trimmedNotes ? trimmedNotes : undefined,
+        createdAt: input.createdAt ?? existing.createdAt,
+        updatedAt: now,
+      };
+
+      dispatch({
+        type: 'UPDATE_EXPENSE',
+        payload: { groupId, expense: updatedExpense, updatedAt: now },
+      });
+      return { ok: true, data: updatedExpense };
+    },
+    [state.groups]
+  );
+
+  const deleteExpense = useCallback(
+    (groupId: string, expenseId: string): ActionResult => {
+      const group = state.groups.find((g) => g.id === groupId);
+      if (!group) {
+        return { ok: false, error: 'Group not found.' };
+      }
+
+      const exists = group.expenses.some((e) => e.id === expenseId);
+      if (!exists) {
+        return { ok: false, error: 'Expense record not found.' };
+      }
+
+      dispatch({
+        type: 'DELETE_EXPENSE',
+        payload: { groupId, expenseId, updatedAt: Date.now() },
       });
       return { ok: true };
     },
@@ -293,6 +437,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addMember,
       updateMember,
       removeMember,
+      addExpense,
+      updateExpense,
+      deleteExpense,
       setActiveGroup,
       clearAllData,
     }),
@@ -309,6 +456,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addMember,
       updateMember,
       removeMember,
+      addExpense,
+      updateExpense,
+      deleteExpense,
       setActiveGroup,
       clearAllData,
     ]

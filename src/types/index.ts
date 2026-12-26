@@ -23,10 +23,12 @@ export interface Member {
 export interface Expense {
   id: string;
   title: string;
-  /** Monetary amount in integer paise */
+  /** Monetary amount in integer paise (e.g., ₹100.50 = 10050) */
   amount: number;
   payerId: string;
+  notes?: string;
   createdAt: number;
+  updatedAt: number;
 }
 
 /** Persistent Group model (Phase 3+) */

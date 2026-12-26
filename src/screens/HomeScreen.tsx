@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import React, { useMemo } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ActivityItem } from '@/components/ActivityItem';
 import { AppHeader } from '@/components/AppHeader';
 import { EmptyState } from '@/components/EmptyState';
 import { GroupCard } from '@/components/GroupCard';
@@ -12,12 +13,19 @@ import { SummaryCard } from '@/components/SummaryCard';
 import { Layout, Radius, Spacing, TouchTarget } from '@/constants/layout';
 import { Colors, Typography } from '@/constants/theme';
 import { useAppData } from '@/hooks/useAppData';
-import type { Group } from '@/types';
+import type { ActivityItemData, Group } from '@/types';
+import { calculateOverallUserTotals } from '@/utils/calculations';
 import { DEFAULT_CURRENCY } from '@/utils/formatCurrency';
+import { formatTimestampDate } from '@/utils/id';
 
 export function HomeScreen() {
   const router = useRouter();
   const { groups, activeGroupId, isLoading, storageError, setActiveGroup } = useAppData();
+
+  const { totalYouOwePaise, totalYouGetPaise } = useMemo(
+    () => calculateOverallUserTotals(groups),
+    [groups]
+  );
 
   const totalMembersCount = useMemo(
     () => groups.reduce((sum, group) => sum + group.members.length, 0),
@@ -25,9 +33,37 @@ export function HomeScreen() {
   );
 
   const recentGroups = useMemo(
-    () => [...groups].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 5),
+    () => [...groups].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 4),
     [groups]
   );
+
+  const recentExpenses = useMemo<ActivityItemData[]>(() => {
+    const items: (ActivityItemData & { createdAt: number })[] = [];
+
+    for (const group of groups) {
+      const memberMap: Record<string, string> = {};
+      for (const m of group.members) {
+        memberMap[m.id] = m.name;
+      }
+
+      for (const expense of group.expenses) {
+        items.push({
+          id: expense.id,
+          expenseTitle: expense.title,
+          groupId: group.id,
+          groupName: group.name,
+          date: formatTimestampDate(expense.createdAt),
+          amount: expense.amount / 100,
+          paidByName: memberMap[expense.payerId] ?? 'Unknown',
+          createdAt: expense.createdAt,
+        });
+      }
+    }
+
+    return items
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 5);
+  }, [groups]);
 
   const handleNotificationPress = () => {
     Alert.alert(
@@ -39,6 +75,11 @@ export function HomeScreen() {
   const handleGroupPress = (group: Group) => {
     setActiveGroup(group.id);
     router.push({ pathname: '/group/[id]', params: { id: group.id } });
+  };
+
+  const handleExpenseActivityPress = (activity: ActivityItemData) => {
+    setActiveGroup(activity.groupId);
+    router.push({ pathname: '/group/[id]', params: { id: activity.groupId } });
   };
 
   return (
@@ -72,23 +113,27 @@ export function HomeScreen() {
         </View>
       ) : null}
 
-      {/* Neutral Financial Summary Cards (Phase 4 will compute live balances) */}
+      {/* Live Calculated Financial Summary Cards */}
       <View style={styles.summaryRow}>
         <SummaryCard
           label="Total You Owe"
-          amount={0}
+          amount={totalYouOwePaise / 100}
           currency={DEFAULT_CURRENCY}
-          tone="neutral"
+          tone={totalYouOwePaise > 0 ? 'negative' : 'neutral'}
           iconName="arrow-up-circle-outline"
-          subtitle="Pending Phase 4"
+          subtitle={
+            totalYouOwePaise > 0 ? 'Across active groups' : 'No pending dues'
+          }
         />
         <SummaryCard
           label="Total You Get"
-          amount={0}
+          amount={totalYouGetPaise / 100}
           currency={DEFAULT_CURRENCY}
-          tone="neutral"
+          tone={totalYouGetPaise > 0 ? 'positive' : 'neutral'}
           iconName="arrow-down-circle-outline"
-          subtitle="Pending Phase 4"
+          subtitle={
+            totalYouGetPaise > 0 ? 'Across active groups' : 'All settled'
+          }
         />
       </View>
 
@@ -96,7 +141,7 @@ export function HomeScreen() {
       <View style={styles.statsCard}>
         <View style={styles.statItem}>
           <Text style={styles.statValue}>{groups.length}</Text>
-          <Text style={styles.statLabel}>Total Groups</Text>
+          <Text style={styles.statLabel}>Active Groups</Text>
         </View>
         <View style={styles.statDivider} />
         <View style={styles.statItem}>
@@ -154,7 +199,7 @@ export function HomeScreen() {
         <EmptyState
           iconName="people-outline"
           title="No groups yet"
-          description="Create your first group to organize friends and prepare for shared expense tracking."
+          description="Create your first group to start tracking shared expenses and balances."
           actionLabel="Create Group"
           onActionPress={() => router.push('/create-group')}
         />
@@ -170,6 +215,27 @@ export function HomeScreen() {
           ))}
         </View>
       )}
+
+      {/* Recent Expenses */}
+      {recentExpenses.length > 0 ? (
+        <>
+          <SectionHeader
+            title="Recent Expenses"
+            subtitle="Latest saved transactions"
+            style={styles.recentHeader}
+          />
+          <View style={styles.listStack}>
+            {recentExpenses.map((activity) => (
+              <ActivityItem
+                key={activity.id}
+                activity={activity}
+                currency={DEFAULT_CURRENCY}
+                onPress={handleExpenseActivityPress}
+              />
+            ))}
+          </View>
+        </>
+      ) : null}
     </ScreenContainer>
   );
 }
@@ -320,5 +386,8 @@ const styles = StyleSheet.create({
   },
   listStack: {
     gap: Spacing.md,
+  },
+  recentHeader: {
+    marginTop: Spacing.xl,
   },
 });

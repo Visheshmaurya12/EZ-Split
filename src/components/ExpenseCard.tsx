@@ -1,30 +1,41 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { AmountDisplay } from '@/components/AmountDisplay';
 import { Layout, Radius, Spacing } from '@/constants/layout';
 import { Colors, Typography } from '@/constants/theme';
-import type { CurrencyCode, ExpenseItem } from '@/types';
-import { DEFAULT_CURRENCY } from '@/utils/formatCurrency';
+import type { CurrencyCode, Expense } from '@/types';
+import { DEFAULT_CURRENCY, formatPaise } from '@/utils/formatCurrency';
+import { formatTimestampDate } from '@/utils/id';
 
 export interface ExpenseCardProps {
-  expense: ExpenseItem;
+  expense: Expense;
+  payerName: string;
   currency?: CurrencyCode;
+  onPress?: (expense: Expense) => void;
+  onDeletePress?: (expense: Expense) => void;
 }
 
 /**
- * Displays a single expense item inside Group Details.
+ * Displays a persistent expense record inside Group Details.
  */
-export function ExpenseCard({ expense, currency = DEFAULT_CURRENCY }: ExpenseCardProps) {
+export function ExpenseCard({
+  expense,
+  payerName,
+  currency = DEFAULT_CURRENCY,
+  onPress,
+  onDeletePress,
+}: ExpenseCardProps) {
   return (
-    <View style={styles.card}>
+    <Pressable
+      onPress={onPress ? () => onPress(expense) : undefined}
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : 'text'}
+      accessibilityLabel={`${expense.title}, ${formatPaise(expense.amount, currency)}, paid by ${payerName}`}
+      style={({ pressed }) => [styles.card, pressed && onPress && styles.cardPressed]}
+    >
       <View style={styles.iconBox}>
-        <Ionicons
-          name={expense.categoryIcon as keyof typeof Ionicons.glyphMap}
-          size={18}
-          color={Colors.primaryAccent}
-        />
+        <Ionicons name="receipt-outline" size={18} color={Colors.primaryAccent} />
       </View>
 
       <View style={styles.infoBlock}>
@@ -32,7 +43,7 @@ export function ExpenseCard({ expense, currency = DEFAULT_CURRENCY }: ExpenseCar
           {expense.title}
         </Text>
         <Text style={styles.meta} numberOfLines={1}>
-          Paid by {expense.paidByName} • {expense.date}
+          Paid by {payerName} • {formatTimestampDate(expense.createdAt)}
         </Text>
         {expense.notes ? (
           <Text style={styles.notes} numberOfLines={1}>
@@ -41,8 +52,21 @@ export function ExpenseCard({ expense, currency = DEFAULT_CURRENCY }: ExpenseCar
         ) : null}
       </View>
 
-      <AmountDisplay amount={expense.amount} currency={currency} size="small" />
-    </View>
+      <View style={styles.rightCol}>
+        <Text style={styles.amount}>{formatPaise(expense.amount, currency)}</Text>
+        {onDeletePress ? (
+          <Pressable
+            onPress={() => onDeletePress(expense)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`Delete ${expense.title}`}
+            style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
+          >
+            <Ionicons name="trash-outline" size={15} color={Colors.danger} />
+          </Pressable>
+        ) : null}
+      </View>
+    </Pressable>
   );
 }
 
@@ -56,6 +80,9 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     padding: Layout.cardPadding,
     gap: Spacing.md,
+  },
+  cardPressed: {
+    backgroundColor: Colors.elevatedSurface,
   },
   iconBox: {
     width: 38,
@@ -83,5 +110,23 @@ const styles = StyleSheet.create({
     ...Typography.label,
     fontWeight: '400',
     color: Colors.secondaryText,
+  },
+  rightCol: {
+    alignItems: 'flex-end',
+    gap: Spacing.xs,
+  },
+  amount: {
+    ...Typography.bodyMedium,
+    fontWeight: '700',
+    color: Colors.primaryText,
+    fontVariant: ['tabular-nums'],
+  },
+  deleteBtn: {
+    padding: 4,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.dangerMuted,
+  },
+  pressed: {
+    opacity: 0.72,
   },
 });

@@ -1,28 +1,29 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 
-import { AmountDisplay } from '@/components/AmountDisplay';
 import { AppHeader } from '@/components/AppHeader';
 import { CustomButton } from '@/components/CustomButton';
 import { CustomInput } from '@/components/CustomInput';
 import { EmptyState } from '@/components/EmptyState';
+import { ExpenseCard } from '@/components/ExpenseCard';
 import { MemberAvatar } from '@/components/MemberAvatar';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { SectionHeader } from '@/components/SectionHeader';
 import { Layout, Radius, Spacing, TouchTarget } from '@/constants/layout';
 import { Colors, Typography } from '@/constants/theme';
 import { useAppData } from '@/hooks/useAppData';
-import { DEFAULT_CURRENCY } from '@/utils/formatCurrency';
+import type { Expense } from '@/types';
+import { calculateGroupSummary } from '@/utils/calculations';
+import { DEFAULT_CURRENCY, formatPaise } from '@/utils/formatCurrency';
 import { formatTimestampDate, getInitials } from '@/utils/id';
 
 export function GroupDetailsScreen() {
@@ -35,6 +36,7 @@ export function GroupDetailsScreen() {
     setActiveGroup,
     updateGroupName,
     deleteGroup,
+    deleteExpense,
   } = useAppData();
 
   const targetId = typeof id === 'string' && id.length > 0 ? id : activeGroupId;
@@ -51,6 +53,34 @@ export function GroupDetailsScreen() {
     }
   }, [group, activeGroupId, setActiveGroup]);
 
+  const summary = useMemo(
+    () => (group ? calculateGroupSummary(group) : null),
+    [group]
+  );
+
+  const sortedExpenses = useMemo(() => {
+    if (!group) {
+      return [];
+    }
+    return [...group.expenses].sort((a, b) => {
+      if (b.createdAt !== a.createdAt) {
+        return b.createdAt - a.createdAt;
+      }
+      return b.id.localeCompare(a.id);
+    });
+  }, [group]);
+
+  const memberNameById = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (!group) {
+      return map;
+    }
+    for (const member of group.members) {
+      map[member.id] = member.name;
+    }
+    return map;
+  }, [group]);
+
   if (!isLoading && !group) {
     return (
       <ScreenContainer edges={['top', 'bottom', 'left', 'right']}>
@@ -66,7 +96,7 @@ export function GroupDetailsScreen() {
     );
   }
 
-  if (!group) {
+  if (!group || !summary) {
     return (
       <ScreenContainer
         isLoading
@@ -77,9 +107,6 @@ export function GroupDetailsScreen() {
       </ScreenContainer>
     );
   }
-
-  const totalSpentPaise = group.expenses.reduce((sum, exp) => sum + exp.amount, 0);
-  const totalSpent = totalSpentPaise / 100;
 
   const openEditModal = () => {
     setMenuVisible(false);
@@ -116,9 +143,34 @@ export function GroupDetailsScreen() {
     );
   };
 
-  const navigateTo = (
-    pathname: '/add-expense' | '/members' | '/settlement-plan'
-  ) => {
+  const handleEditExpense = (expense: Expense) => {
+    router.push({
+      pathname: '/add-expense',
+      params: { groupId: group.id, expenseId: expense.id },
+    });
+  };
+
+  const handleDeleteExpense = (expense: Expense) => {
+    Alert.alert(
+      'Delete Expense',
+      `Delete "${expense.title}" (${formatPaise(expense.amount, DEFAULT_CURRENCY)})? Deleting this expense will update group balances.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            const res = deleteExpense(group.id, expense.id);
+            if (!res.ok) {
+              Alert.alert('Error', res.error ?? 'Could not delete expense.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const navigateTo = (pathname: '/add-expense' | '/members') => {
     setMenuVisible(false);
     router.push({ pathname, params: { groupId: group.id } });
   };
@@ -144,22 +196,20 @@ export function GroupDetailsScreen() {
       {/* Group Summary */}
       <View style={styles.summaryCard}>
         <View style={styles.summaryStat}>
-          <Text style={styles.summaryLabel}>Members</Text>
-          <Text style={styles.summaryCount}>{group.members.length}</Text>
+          <Text style={styles.summaryLabel}>Total Spent</Text>
+          <Text style={styles.summaryAmount} numberOfLines={1} adjustsFontSizeToFit>
+            {formatPaise(summary.totalExpensesPaise, DEFAULT_CURRENCY)}
+          </Text>
         </View>
         <View style={styles.summaryDivider} />
         <View style={styles.summaryStat}>
           <Text style={styles.summaryLabel}>Expenses</Text>
-          <Text style={styles.summaryCount}>{group.expenses.length}</Text>
+          <Text style={styles.summaryCount}>{summary.expenseCount}</Text>
         </View>
         <View style={styles.summaryDivider} />
         <View style={styles.summaryStat}>
-          <Text style={styles.summaryLabel}>Total Spent</Text>
-          <AmountDisplay
-            amount={totalSpent}
-            currency={DEFAULT_CURRENCY}
-            size="medium"
-          />
+          <Text style={styles.summaryLabel}>Members</Text>
+          <Text style={styles.summaryCount}>{summary.memberCount}</Text>
         </View>
       </View>
 
@@ -175,7 +225,7 @@ export function GroupDetailsScreen() {
         />
         <View style={styles.secondaryActionsRow}>
           <CustomButton
-            label="Manage Members"
+            label="Member Balances"
             onPress={() =>
               router.push({ pathname: '/members', params: { groupId: group.id } })
             }
@@ -193,52 +243,92 @@ export function GroupDetailsScreen() {
         </View>
       </View>
 
-      {/* Members Section */}
+      {/* Member Overview */}
       <SectionHeader
-        title="Members"
-        subtitle={`${group.members.length} ${group.members.length === 1 ? 'member' : 'members'}`}
-        actionLabel="Manage"
+        title="Member Overview"
+        subtitle="Equal share across all current members"
+        actionLabel="Details"
         onActionPress={() =>
           router.push({ pathname: '/members', params: { groupId: group.id } })
         }
       />
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.membersStrip}
-      >
-        {group.members.map((member, index) => (
-          <View key={member.id} style={styles.memberMiniCard}>
-            <MemberAvatar
-              initials={getInitials(member.name)}
-              size="md"
-              highlighted={index === 0}
-            />
-            <Text style={styles.memberMiniName} numberOfLines={1}>
-              {member.name}
-            </Text>
-            <Text style={styles.memberMiniDate} numberOfLines={1}>
-              {formatTimestampDate(member.joinedAt)}
-            </Text>
-          </View>
-        ))}
-      </ScrollView>
+      <View style={styles.memberOverviewList}>
+        {summary.memberDetails.map((detail, index) => {
+          const isPositive = detail.balancePaise > 0;
+          const isNegative = detail.balancePaise < 0;
+          const statusLabel = isPositive
+            ? 'You get'
+            : isNegative
+              ? 'You owe'
+              : 'Settled';
+          const statusColor = isPositive
+            ? Colors.primaryAccent
+            : isNegative
+              ? Colors.danger
+              : Colors.secondaryText;
 
-      {/* Expenses Section (Phase 4) */}
+          return (
+            <View key={detail.member.id} style={styles.memberRow}>
+              <MemberAvatar
+                initials={getInitials(detail.member.name)}
+                size="sm"
+                highlighted={index === 0}
+              />
+              <View style={styles.memberRowInfo}>
+                <Text style={styles.memberRowName} numberOfLines={1}>
+                  {detail.member.name}
+                </Text>
+                <Text style={styles.memberRowMeta} numberOfLines={1}>
+                  Paid {formatPaise(detail.contributedPaise)} • Share{' '}
+                  {formatPaise(detail.sharePaise)}
+                </Text>
+              </View>
+              <View style={styles.memberRowRight}>
+                <Text style={[styles.memberRowStatus, { color: statusColor }]}>
+                  {statusLabel}
+                </Text>
+                <Text style={[styles.memberRowBalance, { color: statusColor }]}>
+                  {formatPaise(Math.abs(detail.balancePaise))}
+                </Text>
+              </View>
+            </View>
+          );
+        })}
+      </View>
+
+      {/* Expense History */}
       <SectionHeader
-        title="Expenses"
-        subtitle="Phase 4 will enable expense tracking"
+        title="Expense History"
+        subtitle={
+          sortedExpenses.length > 0
+            ? 'Tap an expense to edit'
+            : 'No recorded transactions yet'
+        }
         style={styles.historyHeader}
       />
-      <EmptyState
-        iconName="receipt-outline"
-        title="No expenses yet."
-        description="Expense logging, split calculations, and settlement plans will be enabled in Phase 4."
-        actionLabel="Preview Add Expense"
-        onActionPress={() =>
-          router.push({ pathname: '/add-expense', params: { groupId: group.id } })
-        }
-      />
+      {sortedExpenses.length === 0 ? (
+        <EmptyState
+          iconName="receipt-outline"
+          title="No expenses yet."
+          description="Start tracking your shared expenses by adding your first expense."
+          actionLabel="Add Expense"
+          onActionPress={() =>
+            router.push({ pathname: '/add-expense', params: { groupId: group.id } })
+          }
+        />
+      ) : (
+        <View style={styles.expenseList}>
+          {sortedExpenses.map((expense) => (
+            <ExpenseCard
+              key={expense.id}
+              expense={expense}
+              payerName={memberNameById[expense.payerId] ?? 'Unknown'}
+              onPress={handleEditExpense}
+              onDeletePress={handleDeleteExpense}
+            />
+          ))}
+        </View>
+      )}
 
       {/* Group Options Modal */}
       <Modal
@@ -265,7 +355,7 @@ export function GroupDetailsScreen() {
               style={({ pressed }) => [styles.modalOption, pressed && styles.modalOptionPressed]}
             >
               <Ionicons name="people-outline" size={20} color={Colors.primaryText} />
-              <Text style={styles.modalOptionText}>Add / Remove Members</Text>
+              <Text style={styles.modalOptionText}>Member Balances & Management</Text>
             </Pressable>
 
             <Pressable
@@ -273,7 +363,7 @@ export function GroupDetailsScreen() {
               style={({ pressed }) => [styles.modalOption, pressed && styles.modalOptionPressed]}
             >
               <Ionicons name="add-circle-outline" size={20} color={Colors.primaryText} />
-              <Text style={styles.modalOptionText}>Add Expense (Phase 4 Preview)</Text>
+              <Text style={styles.modalOptionText}>Add Expense</Text>
             </Pressable>
 
             <Pressable
@@ -389,6 +479,10 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     color: Colors.secondaryText,
   },
+  summaryAmount: {
+    ...Typography.amountMedium,
+    color: Colors.primaryAccent,
+  },
   summaryCount: {
     ...Typography.amountMedium,
     color: Colors.primaryText,
@@ -404,33 +498,50 @@ const styles = StyleSheet.create({
   halfButton: {
     flex: 1,
   },
-  membersStrip: {
+  memberOverviewList: {
     gap: Spacing.sm,
-    paddingBottom: Spacing.xs,
   },
-  memberMiniCard: {
-    width: 112,
+  memberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: Colors.surface,
     borderRadius: Radius.md,
     borderWidth: 1,
     borderColor: Colors.border,
     padding: Spacing.md,
-    alignItems: 'center',
-    gap: Spacing.xs,
+    gap: Spacing.md,
   },
-  memberMiniName: {
-    ...Typography.caption,
+  memberRowInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  memberRowName: {
+    ...Typography.bodyMedium,
     color: Colors.primaryText,
-    fontWeight: '600',
   },
-  memberMiniDate: {
+  memberRowMeta: {
+    ...Typography.caption,
+    color: Colors.secondaryText,
+    fontVariant: ['tabular-nums'],
+  },
+  memberRowRight: {
+    alignItems: 'flex-end',
+    gap: 1,
+  },
+  memberRowStatus: {
     ...Typography.label,
     fontSize: 10,
-    fontWeight: '400',
-    color: Colors.secondaryText,
+  },
+  memberRowBalance: {
+    ...Typography.caption,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   historyHeader: {
     marginTop: Spacing.xl,
+  },
+  expenseList: {
+    gap: Spacing.sm,
   },
   modalBackdrop: {
     flex: 1,

@@ -29,20 +29,40 @@ function isValidMember(value: unknown): value is Member {
   );
 }
 
-function isValidExpense(value: unknown): value is Expense {
+function sanitizeExpense(value: unknown): Expense | null {
   if (!isRecord(value)) {
-    return false;
+    return null;
   }
-  return (
-    typeof value.id === 'string' &&
-    value.id.length > 0 &&
-    typeof value.title === 'string' &&
-    typeof value.amount === 'number' &&
-    Number.isFinite(value.amount) &&
-    typeof value.payerId === 'string' &&
-    typeof value.createdAt === 'number' &&
-    Number.isFinite(value.createdAt)
-  );
+  if (
+    typeof value.id !== 'string' ||
+    value.id.length === 0 ||
+    typeof value.title !== 'string' ||
+    value.title.trim().length === 0 ||
+    typeof value.amount !== 'number' ||
+    !Number.isFinite(value.amount) ||
+    value.amount <= 0 ||
+    typeof value.payerId !== 'string' ||
+    value.payerId.length === 0 ||
+    typeof value.createdAt !== 'number' ||
+    !Number.isFinite(value.createdAt)
+  ) {
+    return null;
+  }
+
+  const updatedAt =
+    typeof value.updatedAt === 'number' && Number.isFinite(value.updatedAt)
+      ? value.updatedAt
+      : value.createdAt;
+
+  return {
+    id: value.id,
+    title: value.title.trim(),
+    amount: Math.round(value.amount),
+    payerId: value.payerId,
+    notes: typeof value.notes === 'string' && value.notes.trim() ? value.notes.trim() : undefined,
+    createdAt: value.createdAt,
+    updatedAt,
+  };
 }
 
 function sanitizeGroup(value: unknown): Group | null {
@@ -62,11 +82,17 @@ function sanitizeGroup(value: unknown): Group | null {
     return null;
   }
 
+  const members = value.members.filter(isValidMember);
+  const memberIds = new Set(members.map((m) => m.id));
+  const expenses = value.expenses
+    .map(sanitizeExpense)
+    .filter((exp): exp is Expense => exp !== null && memberIds.has(exp.payerId));
+
   return {
     id: value.id,
     name: value.name.trim(),
-    members: value.members.filter(isValidMember),
-    expenses: value.expenses.filter(isValidExpense),
+    members,
+    expenses,
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
   };

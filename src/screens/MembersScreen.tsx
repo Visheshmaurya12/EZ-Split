@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AppHeader } from '@/components/AppHeader';
@@ -13,7 +13,9 @@ import { Layout, Radius, Spacing } from '@/constants/layout';
 import { Colors, Typography } from '@/constants/theme';
 import { useAppData } from '@/hooks/useAppData';
 import type { Member } from '@/types';
-import { formatTimestampDate, getInitials } from '@/utils/id';
+import { calculateGroupSummary } from '@/utils/calculations';
+import { formatPaise } from '@/utils/formatCurrency';
+import { getInitials } from '@/utils/id';
 
 export function MembersScreen() {
   const router = useRouter();
@@ -27,20 +29,27 @@ export function MembersScreen() {
   const [newMemberName, setNewMemberName] = useState('');
   const [inputError, setInputError] = useState<string | undefined>();
 
-  if (!group) {
+  const summary = useMemo(
+    () => (group ? calculateGroupSummary(group) : null),
+    [group]
+  );
+
+  if (!group || !summary) {
     return (
       <ScreenContainer edges={['top', 'bottom', 'left', 'right']}>
         <AppHeader title="Members" showBackButton />
         <EmptyState
           iconName="alert-circle-outline"
           title="Group not found"
-          description="Select a valid group to manage its members."
+          description="Select a valid group to view member balances."
           actionLabel="Back to Groups"
           onActionPress={() => router.replace('/groups')}
         />
       </ScreenContainer>
     );
   }
+
+  const hasExpenses = group.expenses.length > 0;
 
   const handleAddMember = () => {
     const result = addMember(group.id, newMemberName);
@@ -55,29 +64,33 @@ export function MembersScreen() {
   };
 
   const handleRemoveMember = (member: Member) => {
-    Alert.alert(
-      'Remove Member',
-      `Remove "${member.name}" from ${group.name}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: () => {
-            const result = removeMember(group.id, member.id);
-            if (!result.ok) {
-              Alert.alert('Cannot Remove Member', result.error ?? 'Action not allowed.');
-            }
-          },
+    if (hasExpenses) {
+      Alert.alert(
+        'Cannot Remove Member',
+        'Removing a member is disabled once expenses are recorded because it would change historical expense shares.'
+      );
+      return;
+    }
+
+    Alert.alert('Remove Member', `Remove "${member.name}" from ${group.name}?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: () => {
+          const result = removeMember(group.id, member.id);
+          if (!result.ok) {
+            Alert.alert('Cannot Remove Member', result.error ?? 'Action not allowed.');
+          }
         },
-      ]
-    );
+      },
+    ]);
   };
 
   return (
     <ScreenContainer keyboardAvoiding edges={['top', 'bottom', 'left', 'right']}>
       <AppHeader
-        title="Members"
+        title="Member Balances"
         subtitle={`${group.name} • ${group.members.length} ${group.members.length === 1 ? 'member' : 'members'}`}
         showBackButton
         rightElement={
@@ -121,44 +134,93 @@ export function MembersScreen() {
         </View>
       ) : null}
 
-      {group.members.length === 0 ? (
+      {summary.memberDetails.length === 0 ? (
         <EmptyState
           iconName="people-outline"
           title="No members yet"
-          description="Add friends to this group to prepare for splitting expenses."
+          description="Add friends to this group to split expenses."
           actionLabel="Add Member"
           onActionPress={() => setShowAddForm(true)}
         />
       ) : (
         <View style={styles.memberList}>
-          {group.members.map((member, index) => (
-            <View key={member.id} style={styles.memberCard}>
-              <MemberAvatar
-                initials={getInitials(member.name)}
-                size="md"
-                highlighted={index === 0}
-              />
+          {summary.memberDetails.map((detail, index) => {
+            const isPositive = detail.balancePaise > 0;
+            const isNegative = detail.balancePaise < 0;
+            const statusColor = isPositive
+              ? Colors.primaryAccent
+              : isNegative
+                ? Colors.danger
+                : Colors.secondaryText;
+            const statusLabel = isPositive
+              ? 'Gets back'
+              : isNegative
+                ? 'Owes'
+                : 'Settled';
 
-              <View style={styles.memberInfo}>
-                <Text style={styles.memberName} numberOfLines={1}>
-                  {member.name}
-                </Text>
-                <Text style={styles.memberMeta} numberOfLines={1}>
-                  Joined {formatTimestampDate(member.joinedAt)}
-                </Text>
+            return (
+              <View key={detail.member.id} style={styles.memberCard}>
+                <View style={styles.cardTopRow}>
+                  <MemberAvatar
+                    initials={getInitials(detail.member.name)}
+                    size="md"
+                    highlighted={index === 0}
+                  />
+
+                  <View style={styles.memberInfo}>
+                    <Text style={styles.memberName} numberOfLines={1}>
+                      {detail.member.name}
+                    </Text>
+                    <Text style={[styles.statusLabel, { color: statusColor }]}>
+                      {statusLabel}: {formatPaise(Math.abs(detail.balancePaise))}
+                    </Text>
+                  </View>
+
+                  <Pressable
+                    onPress={() => handleRemoveMember(detail.member)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${detail.member.name}`}
+                    style={({ pressed }) => [
+                      styles.removeBtn,
+                      hasExpenses && styles.removeBtnDisabled,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Ionicons
+                      name="trash-outline"
+                      size={17}
+                      color={hasExpenses ? Colors.secondaryText : Colors.danger}
+                    />
+                  </Pressable>
+                </View>
+
+                <View style={styles.metricsRow}>
+                  <View style={styles.metricBox}>
+                    <Text style={styles.metricLabel}>Contributed</Text>
+                    <Text style={styles.metricValue}>
+                      {formatPaise(detail.contributedPaise)}
+                    </Text>
+                  </View>
+                  <View style={styles.metricDivider} />
+                  <View style={styles.metricBox}>
+                    <Text style={styles.metricLabel}>Equal Share</Text>
+                    <Text style={styles.metricValue}>
+                      {formatPaise(detail.sharePaise)}
+                    </Text>
+                  </View>
+                  <View style={styles.metricDivider} />
+                  <View style={styles.metricBox}>
+                    <Text style={styles.metricLabel}>Net Balance</Text>
+                    <Text style={[styles.metricValue, { color: statusColor }]}>
+                      {isPositive ? '+' : isNegative ? '-' : ''}
+                      {formatPaise(Math.abs(detail.balancePaise))}
+                    </Text>
+                  </View>
+                </View>
               </View>
-
-              <Pressable
-                onPress={() => handleRemoveMember(member)}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel={`Remove ${member.name}`}
-                style={({ pressed }) => [styles.removeBtn, pressed && styles.removeBtnPressed]}
-              >
-                <Ionicons name="trash-outline" size={18} color={Colors.danger} />
-              </Pressable>
-            </View>
-          ))}
+            );
+          })}
         </View>
       )}
     </ScreenContainer>
@@ -179,8 +241,6 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   memberCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
     backgroundColor: Colors.surface,
     borderRadius: Radius.lg,
     borderWidth: 1,
@@ -188,27 +248,69 @@ const styles = StyleSheet.create({
     padding: Layout.cardPadding,
     gap: Spacing.md,
   },
+  cardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
   memberInfo: {
     flex: 1,
     gap: 2,
   },
   memberName: {
-    ...Typography.bodyMedium,
+    ...Typography.subtitle,
+    fontSize: 16,
     color: Colors.primaryText,
   },
-  memberMeta: {
+  statusLabel: {
     ...Typography.caption,
-    color: Colors.secondaryText,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   removeBtn: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: Radius.sm,
     backgroundColor: Colors.dangerMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  removeBtnPressed: {
+  removeBtnDisabled: {
+    backgroundColor: Colors.elevatedSurface,
+    opacity: 0.6,
+  },
+  pressed: {
     opacity: 0.75,
+  },
+  metricsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.elevatedSurface,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingVertical: Spacing.sm + 2,
+  },
+  metricBox: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 2,
+  },
+  metricDivider: {
+    width: 1,
+    height: 26,
+    backgroundColor: Colors.border,
+  },
+  metricLabel: {
+    ...Typography.label,
+    fontSize: 10,
+    fontWeight: '500',
+    color: Colors.secondaryText,
+  },
+  metricValue: {
+    ...Typography.caption,
+    fontWeight: '700',
+    color: Colors.primaryText,
+    fontVariant: ['tabular-nums'],
   },
 });

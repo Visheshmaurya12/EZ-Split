@@ -6,7 +6,11 @@ import { MemberAvatar } from '@/components/MemberAvatar';
 import { Layout, Radius, Spacing } from '@/constants/layout';
 import { Colors, Typography } from '@/constants/theme';
 import type { CurrencyCode, Group } from '@/types';
-import { DEFAULT_CURRENCY, formatCurrency } from '@/utils/formatCurrency';
+import {
+  calculateTotalExpenses,
+  getUserBalanceInGroup,
+} from '@/utils/calculations';
+import { DEFAULT_CURRENCY, formatPaise } from '@/utils/formatCurrency';
 import { formatTimestampDate, getInitials } from '@/utils/id';
 
 export interface GroupCardProps {
@@ -19,8 +23,7 @@ export interface GroupCardProps {
 }
 
 /**
- * Displays a persistent Group card with member info, creation date,
- * total expenditure (₹0.00 until Phase 4), and balance placeholder.
+ * Displays a persistent Group card with member info, total expenditure, and calculated user balance.
  */
 export function GroupCard({
   group,
@@ -30,8 +33,37 @@ export function GroupCard({
   onPress,
   onOptionsPress,
 }: GroupCardProps) {
-  const totalSpentPaise = group.expenses.reduce((sum, exp) => sum + exp.amount, 0);
-  const totalSpent = totalSpentPaise / 100;
+  const totalSpentPaise = calculateTotalExpenses(group.expenses);
+  const userBalancePaise = getUserBalanceInGroup(group);
+
+  const hasExpenses = group.expenses.length > 0;
+  const isPositive = userBalancePaise > 0;
+  const isNegative = userBalancePaise < 0;
+
+  const balanceColor = !hasExpenses
+    ? Colors.secondaryText
+    : isPositive
+      ? Colors.primaryAccent
+      : isNegative
+        ? Colors.danger
+        : Colors.secondaryText;
+
+  const balanceBg = !hasExpenses
+    ? Colors.elevatedSurface
+    : isPositive
+      ? Colors.accentMuted
+      : isNegative
+        ? Colors.dangerMuted
+        : Colors.elevatedSurface;
+
+  const balanceText = !hasExpenses
+    ? 'No expenses yet'
+    : isPositive
+      ? `You get ${formatPaise(userBalancePaise, currency)}`
+      : isNegative
+        ? `You owe ${formatPaise(Math.abs(userBalancePaise), currency)}`
+        : 'Settled';
+
   const visibleMembers = group.members.slice(0, 4);
   const extraCount = Math.max(0, group.members.length - visibleMembers.length);
 
@@ -39,7 +71,7 @@ export function GroupCard({
     <Pressable
       onPress={() => onPress(group)}
       accessibilityRole="button"
-      accessibilityLabel={`${group.name}, ${group.members.length} members`}
+      accessibilityLabel={`${group.name}, ${group.members.length} members, ${balanceText}`}
       style={({ pressed }) => [
         styles.card,
         isActive && styles.cardActive,
@@ -63,7 +95,8 @@ export function GroupCard({
             ) : null}
           </View>
           <Text style={styles.metaText} numberOfLines={1}>
-            {group.members.length} {group.members.length === 1 ? 'member' : 'members'} • Created{' '}
+            {group.members.length} {group.members.length === 1 ? 'member' : 'members'} •{' '}
+            {group.expenses.length} {group.expenses.length === 1 ? 'expense' : 'expenses'} •{' '}
             {formatTimestampDate(group.createdAt)}
           </Text>
         </View>
@@ -103,13 +136,13 @@ export function GroupCard({
           </View>
         ) : (
           <Text style={styles.totalSpentText}>
-            Spent {formatCurrency(totalSpent, currency)}
+            Total {formatPaise(totalSpentPaise, currency)}
           </Text>
         )}
 
-        <View style={styles.balancePill}>
-          <Text style={styles.balanceText} numberOfLines={1}>
-            No expenses yet
+        <View style={[styles.balancePill, { backgroundColor: balanceBg }]}>
+          <Text style={[styles.balanceText, { color: balanceColor }]} numberOfLines={1}>
+            {balanceText}
           </Text>
         </View>
       </View>
@@ -118,7 +151,7 @@ export function GroupCard({
         <View style={styles.expenditureFooter}>
           <Text style={styles.expenditureLabel}>Total group expenditure</Text>
           <Text style={styles.expenditureValue}>
-            {formatCurrency(totalSpent, currency)}
+            {formatPaise(totalSpentPaise, currency)}
           </Text>
         </View>
       ) : null}
@@ -237,12 +270,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.xs + 1,
     borderRadius: Radius.full,
-    backgroundColor: Colors.elevatedSurface,
   },
   balanceText: {
     ...Typography.caption,
-    color: Colors.secondaryText,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   expenditureFooter: {
     flexDirection: 'row',
