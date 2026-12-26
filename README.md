@@ -1,56 +1,124 @@
-# Welcome to your Expo app 👋
+# EZ Split
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+**Less Math. More Memories.**
 
-## Get started
+EZ Split is a mobile expense-splitting application built with React Native, Expo, and TypeScript. It helps friends manage shared group expenses, track individual balances, and split bills effortlessly.
 
-1. Install dependencies
+---
+
+## Project Overview
+
+EZ Split is structured around two primary modes:
+
+1. **Group Expenses** — Manage groups, members, shared expenses, and simplified settlements.
+2. **Quick Split** — Calculate equal expense shares instantly for one-off bills.
+
+This repository currently implements **Phase 1: Project Foundation**, focusing on clean architecture, a dark-first fintech design system, reusable UI components, currency formatting foundation (defaulting to INR), and four-tab navigation.
+
+---
+
+## Technology Stack
+
+- **React Native** (`0.88.2`)
+- **Expo** (`~58.1.5`)
+- **TypeScript** (`~6.0.3`, strict mode)
+- **Expo Router** (`~58.1.2`) — File-based routing with a custom dark bottom tab bar
+- **@expo/vector-icons** — Ionicons for navigation and UI icons
+- **@react-native-async-storage/async-storage** — Installed for upcoming local-first persistence
+- **react-native-safe-area-context** — Device safe-area handling across Android & iOS
+
+---
+
+## Installation Instructions
+
+1. **Prerequisites**
+   - Node.js (LTS recommended)
+   - npm
+   - Expo Go on Android/iOS, or an Android Emulator / iOS Simulator
+
+2. **Install dependencies**
 
    ```bash
+   cd EZSplit
    npm install
    ```
 
-2. Start the app
+---
 
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Development Commands
 
 ```bash
-npm run reset-project
+# Start the Expo development server
+npx expo start
+
+# Start directly on Android
+npx expo start --android
+
+# Start directly on iOS
+npx expo start --ios
+
+# Run TypeScript typechecking
+npx tsc --noEmit
+
+# Run Expo ESLint checks
+npx expo lint
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+---
 
-### Other setup steps
+## Folder Structure
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+```text
+EZSplit/
+├── app.json                    # Expo configuration (dark UI style, splash, icons)
+├── package.json                # Dependencies and scripts
+├── tsconfig.json               # TypeScript configuration (@/* path alias)
+└── src/
+    ├── app/                    # Expo Router routes
+    │   ├── _layout.tsx         # Root Tabs navigator & dark theme provider
+    │   ├── index.tsx           # Home tab route
+    │   ├── groups.tsx          # Groups tab route
+    │   ├── quick-split.tsx     # Quick Split tab route
+    │   └── profile.tsx         # Profile tab route
+    ├── components/             # Reusable UI components
+    │   ├── AppHeader.tsx
+    │   ├── BottomTabBar.tsx
+    │   ├── CustomButton.tsx
+    │   ├── EmptyState.tsx
+    │   ├── ScreenContainer.tsx
+    │   └── SummaryCard.tsx
+    ├── constants/              # Design system tokens
+    │   ├── layout.ts           # Spacing, radii, touch targets, layout bounds
+    │   └── theme.ts            # Dark fintech color palette & typography scale
+    ├── data/                   # Separated visual preview mock data
+    │   └── mockData.ts
+    ├── screens/                # Screen implementations
+    │   ├── GroupsScreen.tsx
+    │   ├── HomeScreen.tsx
+    │   ├── ProfileScreen.tsx
+    │   └── QuickSplitScreen.tsx
+    ├── types/                  # Shared TypeScript interfaces & types
+    │   └── index.ts
+    └── utils/                  # Utilities
+        └── formatCurrency.ts   # Intl-based INR currency formatter (₹1,250.00)
+```
 
-## Learn more
+---
 
-To learn more about developing your project with Expo, look at the following resources:
+## Current Implementation Status (Phase 1)
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+- [x] Dark fintech design system (`#101311` background, `#1B211D` surface, `#A3E635` lime accent)
+- [x] Reusable UI primitives (`ScreenContainer`, `AppHeader`, `CustomButton`, `SummaryCard`, `EmptyState`, `BottomTabBar`)
+- [x] Four-tab Expo Router navigation (`Home`, `Groups`, `Quick Split`, `Profile`) with `lazy: false`
+- [x] Four polished placeholder screens with safe-area support
+- [x] INR currency formatting utility via `Intl.NumberFormat` with safe fallback
+- [x] `@react-native-async-storage/async-storage` installed for future local persistence
 
-## Join the community
+---
 
-Join our community of developers creating universal apps.
+## Upcoming Development Phases
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- **Phase 2:** Group creation, member management, and AsyncStorage local persistence
+- **Phase 3:** Expense logging, split rules (equal, exact, percentage), and balance calculation
+- **Phase 4:** Debt simplification / settlement algorithm and settlement history
+- **Phase 5:** Quick Split live calculation, rounding options, and shareable summaries

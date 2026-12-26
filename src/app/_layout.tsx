@@ -1,18 +1,51 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { DarkTheme, Tabs, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import React, { useEffect } from 'react';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { BottomTabBar } from '@/components/BottomTabBar';
+import { Colors } from '@/constants/theme';
 
 SplashScreen.preventAutoHideAsync();
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+const EZSplitNavigationTheme = {
+  ...DarkTheme,
+  colors: {
+    ...DarkTheme.colors,
+    primary: Colors.primaryAccent,
+    background: Colors.background,
+    card: Colors.surface,
+    text: Colors.primaryText,
+    border: Colors.border,
+    notification: Colors.primaryAccent,
+  },
+};
+
+export default function RootLayout() {
+  useEffect(() => {
+    SplashScreen.hideAsync().catch(() => {
+      // Ignore if splash screen was already hidden
+    });
+  }, []);
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <SafeAreaProvider>
+      <ThemeProvider value={EZSplitNavigationTheme}>
+        <StatusBar style="light" />
+        <Tabs
+          tabBar={(props) => <BottomTabBar {...props} />}
+          screenOptions={{
+            headerShown: false,
+            lazy: false,
+          }}
+        >
+          <Tabs.Screen name="index" options={{ title: 'Home' }} />
+          <Tabs.Screen name="groups" options={{ title: 'Groups' }} />
+          <Tabs.Screen name="quick-split" options={{ title: 'Quick Split' }} />
+          <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+        </Tabs>
+      </ThemeProvider>
+    </SafeAreaProvider>
   );
 }

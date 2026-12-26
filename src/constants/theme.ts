@@ -1,65 +1,83 @@
 /**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://unistyl.es/), etc.
+ * EZ Split Design System — Theme Tokens
+ *
+ * Dark-first fintech palette with lime-green primary accent.
  */
 
-import '@/global.css';
-
-import { Platform } from 'react-native';
-
 export const Colors = {
-  light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+  background: '#101311',
+  surface: '#1B211D',
+  elevatedSurface: '#242C26',
+  primaryAccent: '#A3E635',
+  primaryText: '#F4F4ED',
+  secondaryText: '#929B93',
+  border: '#303932',
+  danger: '#F87171',
+
+  // Semantic helpers derived from the core palette
+  accentText: '#101311',
+  accentMuted: 'rgba(163, 230, 53, 0.14)',
+  dangerMuted: 'rgba(248, 113, 113, 0.14)',
+  pressedOverlay: 'rgba(244, 244, 237, 0.06)',
+} as const;
+
+export type ColorToken = keyof typeof Colors;
+
+export const Typography = {
+  hero: {
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: '700' as const,
+    letterSpacing: -0.5,
   },
-  dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+  title: {
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: '700' as const,
+    letterSpacing: -0.3,
+  },
+  subtitle: {
+    fontSize: 17,
+    lineHeight: 24,
+    fontWeight: '600' as const,
+    letterSpacing: -0.2,
+  },
+  body: {
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '400' as const,
+  },
+  bodyMedium: {
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '500' as const,
+  },
+  caption: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '400' as const,
+  },
+  label: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600' as const,
+    letterSpacing: 0.4,
+  },
+  amountLarge: {
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '700' as const,
+    fontVariant: ['tabular-nums' as const],
+  },
+  amountMedium: {
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: '600' as const,
+    fontVariant: ['tabular-nums' as const],
   },
 } as const;
 
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
-
-export const Fonts = Platform.select({
-  ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
-    sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
-    serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
-    rounded: 'ui-rounded',
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
-    mono: 'ui-monospace',
-  },
-  default: {
-    sans: 'normal',
-    serif: 'serif',
-    rounded: 'normal',
-    mono: 'monospace',
-  },
-  web: {
-    sans: 'var(--font-display)',
-    serif: 'var(--font-serif)',
-    rounded: 'var(--font-rounded)',
-    mono: 'var(--font-mono)',
-  },
-});
-
-export const Spacing = {
-  half: 2,
-  one: 4,
-  two: 8,
-  three: 16,
-  four: 24,
-  five: 32,
-  six: 64,
+export const Theme = {
+  colors: Colors,
+  typography: Typography,
 } as const;
-
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
-export const MaxContentWidth = 800;
