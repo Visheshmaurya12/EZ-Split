@@ -1,162 +1,173 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useMemo } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AppHeader } from '@/components/AppHeader';
-import { CustomButton } from '@/components/CustomButton';
 import { EmptyState } from '@/components/EmptyState';
+import { GroupCard } from '@/components/GroupCard';
 import { ScreenContainer } from '@/components/ScreenContainer';
+import { SectionHeader } from '@/components/SectionHeader';
 import { SummaryCard } from '@/components/SummaryCard';
-import { Layout, Radius, Spacing } from '@/constants/layout';
+import { Layout, Radius, Spacing, TouchTarget } from '@/constants/layout';
 import { Colors, Typography } from '@/constants/theme';
-import { MOCK_BALANCE_OVERVIEW, MOCK_GROUPS } from '@/data/mockData';
-import type { GroupSummary } from '@/types';
-import { formatCurrency } from '@/utils/formatCurrency';
+import { useAppData } from '@/hooks/useAppData';
+import type { Group } from '@/types';
+import { DEFAULT_CURRENCY } from '@/utils/formatCurrency';
 
 export function HomeScreen() {
   const router = useRouter();
-  const [showPreviewData, setShowPreviewData] = useState(true);
+  const { groups, activeGroupId, isLoading, storageError, setActiveGroup } = useAppData();
 
-  const groups: GroupSummary[] = showPreviewData ? MOCK_GROUPS : [];
-  const balance = showPreviewData
-    ? MOCK_BALANCE_OVERVIEW
-    : { totalYouOwe: 0, totalYouGet: 0, currency: MOCK_BALANCE_OVERVIEW.currency };
+  const totalMembersCount = useMemo(
+    () => groups.reduce((sum, group) => sum + group.members.length, 0),
+    [groups]
+  );
 
-  const handleNewGroupPress = () => {
-    router.navigate('/groups');
-  };
+  const recentGroups = useMemo(
+    () => [...groups].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 5),
+    [groups]
+  );
 
-  const handleGroupCardPress = (group: GroupSummary) => {
+  const handleNotificationPress = () => {
     Alert.alert(
-      group.name,
-      'Group expense details and settlement tracking will be available in upcoming phases.'
+      'Notifications',
+      'You are all caught up. Expense reminders and settlement alerts will appear here in a future update.'
     );
   };
 
+  const handleGroupPress = (group: Group) => {
+    setActiveGroup(group.id);
+    router.push({ pathname: '/group/[id]', params: { id: group.id } });
+  };
+
   return (
-    <ScreenContainer>
+    <ScreenContainer isLoading={isLoading} loadingText="Restoring your groups...">
+      {/* Brand + Greeting Header */}
       <AppHeader
         title="EZ Split"
         subtitle="Less Math. More Memories."
         showBrandMark
         rightElement={
           <Pressable
-            onPress={() => setShowPreviewData((prev) => !prev)}
+            onPress={handleNotificationPress}
             accessibilityRole="button"
-            accessibilityLabel="Toggle sample preview data"
-            style={({ pressed }) => [styles.previewPill, pressed && styles.pressed]}
+            accessibilityLabel="Notifications"
+            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
           >
-            <View
-              style={[
-                styles.previewDot,
-                { backgroundColor: showPreviewData ? Colors.primaryAccent : Colors.secondaryText },
-              ]}
-            />
-            <Text style={styles.previewPillText}>
-              {showPreviewData ? 'Preview' : 'Empty'}
-            </Text>
+            <Ionicons name="notifications-outline" size={20} color={Colors.primaryText} />
           </Pressable>
         }
       />
 
-      {/* Balance Overview */}
+      <View style={styles.greetingBlock}>
+        <Text style={styles.greetingTitle}>Hey, there!</Text>
+        <Text style={styles.greetingSubtitle}>Here&apos;s your expense overview.</Text>
+      </View>
+
+      {storageError ? (
+        <View style={styles.errorBanner}>
+          <Ionicons name="alert-circle-outline" size={16} color={Colors.danger} />
+          <Text style={styles.errorText}>{storageError}</Text>
+        </View>
+      ) : null}
+
+      {/* Neutral Financial Summary Cards (Phase 4 will compute live balances) */}
       <View style={styles.summaryRow}>
         <SummaryCard
           label="Total You Owe"
-          amount={balance.totalYouOwe}
-          currency={balance.currency}
-          tone={balance.totalYouOwe > 0 ? 'negative' : 'neutral'}
+          amount={0}
+          currency={DEFAULT_CURRENCY}
+          tone="neutral"
           iconName="arrow-up-circle-outline"
-          subtitle={showPreviewData ? 'Sample preview' : 'No pending dues'}
+          subtitle="Pending Phase 4"
         />
         <SummaryCard
           label="Total You Get"
-          amount={balance.totalYouGet}
-          currency={balance.currency}
-          tone={balance.totalYouGet > 0 ? 'positive' : 'neutral'}
+          amount={0}
+          currency={DEFAULT_CURRENCY}
+          tone="neutral"
           iconName="arrow-down-circle-outline"
-          subtitle={showPreviewData ? 'Sample preview' : 'All settled'}
+          subtitle="Pending Phase 4"
         />
       </View>
 
-      {/* My Groups Section */}
-      <View style={styles.sectionHeader}>
-        <View style={styles.sectionTitleBlock}>
-          <Text style={styles.sectionTitle}>My Groups</Text>
-          <Text style={styles.sectionCaption}>
-            {groups.length > 0 ? `${groups.length} sample groups` : 'No active groups'}
-          </Text>
+      {/* Workspace Stats */}
+      <View style={styles.statsCard}>
+        <View style={styles.statItem}>
+          <Text style={styles.statValue}>{groups.length}</Text>
+          <Text style={styles.statLabel}>Total Groups</Text>
         </View>
-        <CustomButton
-          label="New Group"
-          onPress={handleNewGroupPress}
-          size="sm"
-          leftIcon="add"
-        />
+        <View style={styles.statDivider} />
+        <View style={styles.statItem}>
+          <Text style={styles.statValue}>{totalMembersCount}</Text>
+          <Text style={styles.statLabel}>Total Members</Text>
+        </View>
       </View>
 
-      {groups.length === 0 ? (
+      {/* Quick Actions */}
+      <View style={styles.quickActionsRow}>
+        <Pressable
+          onPress={() => router.push('/create-group')}
+          accessibilityRole="button"
+          accessibilityLabel="Create Group"
+          style={({ pressed }) => [styles.actionCardPrimary, pressed && styles.pressed]}
+        >
+          <View style={styles.actionIconDark}>
+            <Ionicons name="add" size={20} color={Colors.primaryAccent} />
+          </View>
+          <View style={styles.actionTextBlock}>
+            <Text style={styles.actionTitleDark}>Create Group</Text>
+            <Text style={styles.actionSubDark}>Start a shared space</Text>
+          </View>
+        </Pressable>
+
+        <Pressable
+          onPress={() => router.navigate('/quick-split')}
+          accessibilityRole="button"
+          accessibilityLabel="Quick Split"
+          style={({ pressed }) => [styles.actionCardSecondary, pressed && styles.pressed]}
+        >
+          <View style={styles.actionIconAccent}>
+            <Ionicons name="calculator-outline" size={20} color={Colors.primaryAccent} />
+          </View>
+          <View style={styles.actionTextBlock}>
+            <Text style={styles.actionTitleLight}>Quick Split</Text>
+            <Text style={styles.actionSubLight}>Split a bill evenly</Text>
+          </View>
+        </Pressable>
+      </View>
+
+      {/* Recent Groups */}
+      <SectionHeader
+        title="Your Groups"
+        subtitle={
+          groups.length > 0
+            ? `${groups.length} saved ${groups.length === 1 ? 'group' : 'groups'}`
+            : 'No groups created yet'
+        }
+        actionLabel={groups.length > 0 ? 'See all' : undefined}
+        onActionPress={groups.length > 0 ? () => router.navigate('/groups') : undefined}
+      />
+
+      {recentGroups.length === 0 ? (
         <EmptyState
           iconName="people-outline"
           title="No groups yet"
-          description="Create a group to split trips, flat bills, or dinners with friends."
-          actionLabel="Explore Groups"
-          onActionPress={handleNewGroupPress}
+          description="Create your first group to organize friends and prepare for shared expense tracking."
+          actionLabel="Create Group"
+          onActionPress={() => router.push('/create-group')}
         />
       ) : (
-        <View style={styles.groupList}>
-          {groups.map((group) => {
-            const isPositive = group.userBalance > 0;
-            const isNegative = group.userBalance < 0;
-            const balanceColor = isPositive
-              ? Colors.primaryAccent
-              : isNegative
-                ? Colors.danger
-                : Colors.secondaryText;
-
-            const balanceLabel = isPositive
-              ? `You get ${formatCurrency(group.userBalance, balance.currency)}`
-              : isNegative
-                ? `You owe ${formatCurrency(Math.abs(group.userBalance), balance.currency)}`
-                : 'Settled';
-
-            return (
-              <Pressable
-                key={group.id}
-                onPress={() => handleGroupCardPress(group)}
-                accessibilityRole="button"
-                accessibilityLabel={`${group.name}, ${balanceLabel}`}
-                style={({ pressed }) => [styles.groupCard, pressed && styles.groupCardPressed]}
-              >
-                <View style={styles.groupIcon}>
-                  <Ionicons
-                    name={group.iconName as keyof typeof Ionicons.glyphMap}
-                    size={20}
-                    color={Colors.primaryAccent}
-                  />
-                </View>
-
-                <View style={styles.groupInfo}>
-                  <Text style={styles.groupName} numberOfLines={1}>
-                    {group.name}
-                  </Text>
-                  <Text style={styles.groupMeta} numberOfLines={1}>
-                    {group.memberCount} members • {group.lastActivity}
-                  </Text>
-                </View>
-
-                <View style={styles.groupRight}>
-                  <Text style={[styles.groupBalance, { color: balanceColor }]} numberOfLines={1}>
-                    {balanceLabel}
-                  </Text>
-                  <Text style={styles.groupTotal} numberOfLines={1}>
-                    Total {formatCurrency(group.totalSpent, balance.currency)}
-                  </Text>
-                </View>
-              </Pressable>
-            );
-          })}
+        <View style={styles.listStack}>
+          {recentGroups.map((group) => (
+            <GroupCard
+              key={group.id}
+              group={group}
+              isActive={group.id === activeGroupId}
+              onPress={handleGroupPress}
+            />
+          ))}
         </View>
       )}
     </ScreenContainer>
@@ -164,56 +175,98 @@ export function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  previewPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
+  iconButton: {
+    width: TouchTarget.iconButtonSize,
+    height: TouchTarget.iconButtonSize,
+    borderRadius: Radius.md,
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: Radius.full,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs + 2,
-  },
-  previewDot: {
-    width: 7,
-    height: 7,
-    borderRadius: Radius.full,
-  },
-  previewPillText: {
-    ...Typography.label,
-    color: Colors.secondaryText,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pressed: {
-    opacity: 0.75,
+    opacity: 0.82,
+  },
+  greetingBlock: {
+    marginBottom: Spacing.lg,
+    gap: 2,
+  },
+  greetingTitle: {
+    ...Typography.title,
+    color: Colors.primaryText,
+  },
+  greetingSubtitle: {
+    ...Typography.body,
+    color: Colors.secondaryText,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.dangerMuted,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.danger,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
+  },
+  errorText: {
+    flex: 1,
+    ...Typography.caption,
+    color: Colors.danger,
   },
   summaryRow: {
     flexDirection: 'row',
     gap: Spacing.md,
-    marginBottom: Spacing.xl,
+    marginBottom: Spacing.md,
   },
-  sectionHeader: {
+  statsCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.md,
-    gap: Spacing.md,
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingVertical: Spacing.md,
+    marginBottom: Spacing.lg,
   },
-  sectionTitleBlock: {
+  statItem: {
+    flex: 1,
+    alignItems: 'center',
     gap: 2,
   },
-  sectionTitle: {
-    ...Typography.subtitle,
-    color: Colors.primaryText,
+  statDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: Colors.border,
   },
-  sectionCaption: {
+  statValue: {
+    ...Typography.amountMedium,
+    color: Colors.primaryAccent,
+  },
+  statLabel: {
     ...Typography.caption,
     color: Colors.secondaryText,
   },
-  groupList: {
+  quickActionsRow: {
+    flexDirection: 'row',
     gap: Spacing.md,
+    marginBottom: Spacing.xl,
   },
-  groupCard: {
+  actionCardPrimary: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.primaryAccent,
+    borderRadius: Radius.lg,
+    padding: Layout.cardPadding,
+    gap: Spacing.sm,
+    minHeight: 68,
+  },
+  actionCardSecondary: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.surface,
@@ -221,44 +274,51 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
     padding: Layout.cardPadding,
-    gap: Spacing.md,
+    gap: Spacing.sm,
+    minHeight: 68,
   },
-  groupCardPressed: {
-    backgroundColor: Colors.elevatedSurface,
-  },
-  groupIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.elevatedSurface,
-    borderWidth: 1,
-    borderColor: Colors.border,
+  actionIconDark: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.accentText,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  groupInfo: {
-    flex: 1,
-    gap: 2,
+  actionIconAccent: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.accentMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  groupName: {
+  actionTextBlock: {
+    flex: 1,
+    gap: 1,
+  },
+  actionTitleDark: {
     ...Typography.bodyMedium,
+    fontWeight: '700',
+    color: Colors.accentText,
+  },
+  actionSubDark: {
+    ...Typography.label,
+    fontWeight: '400',
+    color: Colors.accentText,
+    opacity: 0.78,
+  },
+  actionTitleLight: {
+    ...Typography.bodyMedium,
+    fontWeight: '700',
     color: Colors.primaryText,
   },
-  groupMeta: {
-    ...Typography.caption,
-    color: Colors.secondaryText,
-  },
-  groupRight: {
-    alignItems: 'flex-end',
-    gap: 2,
-  },
-  groupBalance: {
-    ...Typography.caption,
-    fontWeight: '600',
-  },
-  groupTotal: {
+  actionSubLight: {
     ...Typography.label,
-    color: Colors.secondaryText,
     fontWeight: '400',
+    color: Colors.secondaryText,
+  },
+  listStack: {
+    gap: Spacing.md,
   },
 });

@@ -1,6 +1,6 @@
 /**
  * Core domain and UI types for EZ Split.
- * Prepared for Phase 1 and extensible for upcoming phases.
+ * Phase 3 adds persistent Group, Member, Expense, and AppData models.
  */
 
 export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
@@ -12,15 +12,91 @@ export interface CurrencyOption {
   locale: string;
 }
 
+/** Persistent Group Member model (Phase 3+) */
+export interface Member {
+  id: string;
+  name: string;
+  joinedAt: number;
+}
+
+/** Persistent Expense model (amounts stored in integer paise) */
+export interface Expense {
+  id: string;
+  title: string;
+  /** Monetary amount in integer paise */
+  amount: number;
+  payerId: string;
+  createdAt: number;
+}
+
+/** Persistent Group model (Phase 3+) */
+export interface Group {
+  id: string;
+  name: string;
+  members: Member[];
+  expenses: Expense[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Root persisted application payload */
+export interface AppData {
+  version: number;
+  groups: Group[];
+  activeGroupId: string | null;
+}
+
+/** Phase 2 / Quick Split & preview types */
+export interface GroupMember {
+  id: string;
+  name: string;
+  initials: string;
+  totalContributed: number;
+  netBalance: number;
+}
+
+export interface ExpenseItem {
+  id: string;
+  groupId: string;
+  title: string;
+  amount: number;
+  paidById: string;
+  paidByName: string;
+  date: string;
+  categoryIcon: string;
+  notes?: string;
+}
+
+export interface ActivityItemData {
+  id: string;
+  expenseTitle: string;
+  groupId: string;
+  groupName: string;
+  date: string;
+  amount: number;
+  paidByName: string;
+}
+
+export interface SettlementTransaction {
+  id: string;
+  groupId: string;
+  fromMemberName: string;
+  fromInitials: string;
+  toMemberName: string;
+  toInitials: string;
+  amount: number;
+}
+
 export interface GroupSummary {
   id: string;
   name: string;
+  iconName: string;
   memberCount: number;
+  expenseCount: number;
   totalSpent: number;
-  /** Positive means you get back; negative means you owe; 0 means settled. */
   userBalance: number;
   lastActivity: string;
-  iconName: string;
+  members: GroupMember[];
 }
 
 export interface BalanceOverview {
@@ -31,6 +107,19 @@ export interface BalanceOverview {
 
 export interface AppPreferences {
   currency: CurrencyCode;
+  notificationsEnabled: boolean;
+}
+
+export interface QuickSplitParticipant {
+  id: string;
+  name: string;
+}
+
+export interface QuickSplitShare {
+  id: string;
+  name: string;
+  amountPaise: number;
+  amount: number;
 }
 
 export type TabRouteName = 'index' | 'groups' | 'quick-split' | 'profile';

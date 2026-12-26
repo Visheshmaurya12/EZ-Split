@@ -1,22 +1,34 @@
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
-import React from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { AppHeader } from '@/components/AppHeader';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { Layout, Radius, Spacing, TouchTarget } from '@/constants/layout';
 import { Colors, Typography } from '@/constants/theme';
 import { DEFAULT_CURRENCY, SUPPORTED_CURRENCIES } from '@/utils/formatCurrency';
+import { useAppData } from '@/hooks/useAppData';
 
 interface SettingsRowProps {
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
+  subtitle?: string;
   value?: string;
   onPress?: () => void;
+  rightComponent?: React.ReactNode;
+  danger?: boolean;
 }
 
-function SettingsRow({ icon, title, value, onPress }: SettingsRowProps) {
+function SettingsRow({
+  icon,
+  title,
+  subtitle,
+  value,
+  onPress,
+  rightComponent,
+  danger = false,
+}: SettingsRowProps) {
   return (
     <Pressable
       onPress={onPress}
@@ -24,12 +36,22 @@ function SettingsRow({ icon, title, value, onPress }: SettingsRowProps) {
       accessibilityRole={onPress ? 'button' : 'text'}
       style={({ pressed }) => [styles.row, pressed && onPress && styles.rowPressed]}
     >
-      <View style={styles.rowIcon}>
-        <Ionicons name={icon} size={18} color={Colors.primaryAccent} />
+      <View style={[styles.rowIcon, danger && styles.rowIconDanger]}>
+        <Ionicons
+          name={icon}
+          size={18}
+          color={danger ? Colors.danger : Colors.primaryAccent}
+        />
       </View>
-      <Text style={styles.rowTitle}>{title}</Text>
+
+      <View style={styles.rowTextBlock}>
+        <Text style={[styles.rowTitle, danger && styles.rowTitleDanger]}>{title}</Text>
+        {subtitle ? <Text style={styles.rowSubtitle}>{subtitle}</Text> : null}
+      </View>
+
       {value ? <Text style={styles.rowValue}>{value}</Text> : null}
-      {onPress ? (
+      {rightComponent}
+      {onPress && !rightComponent ? (
         <Ionicons name="chevron-forward" size={16} color={Colors.secondaryText} />
       ) : null}
     </Pressable>
@@ -37,19 +59,52 @@ function SettingsRow({ icon, title, value, onPress }: SettingsRowProps) {
 }
 
 export function ProfileScreen() {
+  const { groups, clearAllData } = useAppData();
+  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
   const defaultCurrency = SUPPORTED_CURRENCIES[DEFAULT_CURRENCY];
 
   const handleCurrencyPress = () => {
     Alert.alert(
-      'Currency Preference',
-      `Default currency is set to ${defaultCurrency.label}. Multi-currency switching will be enabled in a future update.`
+      'Default Currency',
+      `Set to ${defaultCurrency.label}. Multi-currency preferences will be configurable in a future phase.`
+    );
+  };
+
+  const handleExportPlaceholder = () => {
+    Alert.alert(
+      'Export Data',
+      'Exporting expense summaries to CSV/JSON will be available once local persistence is enabled in Phase 3.'
+    );
+  };
+
+  const handleClearPlaceholder = () => {
+    if (groups.length === 0) {
+      Alert.alert('No Local Data', 'Your local workspace is already empty.');
+      return;
+    }
+
+    Alert.alert(
+      'Clear All Local Data',
+      `This will permanently delete all ${groups.length} saved ${groups.length === 1 ? 'group' : 'groups'} from your device.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear Data',
+          style: 'destructive',
+          onPress: () => {
+            clearAllData().catch(() => {
+              Alert.alert('Error', 'Unable to clear local data. Please try again.');
+            });
+          },
+        },
+      ]
     );
   };
 
   return (
     <ScreenContainer>
-      <AppHeader title="Profile" subtitle="Preferences & app information" />
+      <AppHeader title="Profile" subtitle="Preferences, privacy & app info" />
 
       {/* Profile Header Card */}
       <View style={styles.profileCard}>
@@ -64,8 +119,8 @@ export function ProfileScreen() {
         </View>
       </View>
 
-      {/* Settings Section */}
-      <Text style={styles.sectionLabel}>Settings</Text>
+      {/* Preferences */}
+      <Text style={styles.sectionLabel}>Preferences</Text>
       <View style={styles.sectionCard}>
         <SettingsRow
           icon="cash-outline"
@@ -73,31 +128,72 @@ export function ProfileScreen() {
           value={`${defaultCurrency.symbol} ${defaultCurrency.code}`}
           onPress={handleCurrencyPress}
         />
+        <View style={styles.rowDivider} />
+        <SettingsRow
+          icon="moon-outline"
+          title="Appearance"
+          value="Dark"
+        />
+        <View style={styles.rowDivider} />
+        <SettingsRow
+          icon="notifications-outline"
+          title="Notifications"
+          subtitle="UI preview toggle"
+          rightComponent={
+            <Switch
+              value={notificationsEnabled}
+              onValueChange={setNotificationsEnabled}
+              trackColor={{ false: Colors.elevatedSurface, true: Colors.accentMuted }}
+              thumbColor={notificationsEnabled ? Colors.primaryAccent : Colors.secondaryText}
+              accessibilityLabel="Toggle notifications"
+            />
+          }
+        />
       </View>
 
-      {/* About & Privacy */}
-      <Text style={styles.sectionLabel}>About EZ Split</Text>
+      {/* Data and Privacy */}
+      <Text style={styles.sectionLabel}>Data and Privacy</Text>
+      <View style={styles.sectionCard}>
+        <SettingsRow
+          icon="phone-portrait-outline"
+          title="Local Data Storage"
+          subtitle="Stored strictly on your device"
+          value="On-Device"
+        />
+        <View style={styles.rowDivider} />
+        <SettingsRow
+          icon="download-outline"
+          title="Export Data"
+          subtitle="Download expense history"
+          onPress={handleExportPlaceholder}
+        />
+        <View style={styles.rowDivider} />
+        <SettingsRow
+          icon="trash-outline"
+          title="Clear Data"
+          subtitle="Remove local records"
+          onPress={handleClearPlaceholder}
+          danger
+        />
+      </View>
+
+      {/* About */}
+      <Text style={styles.sectionLabel}>About</Text>
       <View style={styles.infoCard}>
         <Text style={styles.infoTitle}>EZ Split — Less Math. More Memories.</Text>
         <Text style={styles.infoBody}>
-          Designed to take the awkwardness out of splitting group expenses, trips, and everyday shared bills.
+          A lightweight, dark-first expense-splitting app designed to keep shared trips, flat bills, and group hangouts effortless.
         </Text>
-      </View>
-
-      <Text style={styles.sectionLabel}>Privacy</Text>
-      <View style={styles.infoCard}>
-        <View style={styles.privacyHeader}>
-          <Ionicons name="shield-checkmark-outline" size={18} color={Colors.primaryAccent} />
-          <Text style={styles.infoTitle}>Local-First & Private</Text>
+        <View style={styles.privacyBox}>
+          <Ionicons name="shield-checkmark-outline" size={16} color={Colors.primaryAccent} />
+          <Text style={styles.privacyText}>
+            No sign-up, cloud tracking, or external servers are used.
+          </Text>
         </View>
-        <Text style={styles.infoBody}>
-          EZ Split stores your data locally on your device. No sign-up, cloud tracking, or external servers are used in this foundation release.
-        </Text>
       </View>
 
-      {/* Version */}
       <View style={styles.versionContainer}>
-        <Text style={styles.versionText}>Version {appVersion} (Phase 1 Foundation)</Text>
+        <Text style={styles.versionText}>Version {appVersion} (Phase 2 UI)</Text>
       </View>
     </ScreenContainer>
   );
@@ -153,13 +249,18 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: TouchTarget.minHeight + 4,
+    minHeight: TouchTarget.minHeight + 6,
     paddingHorizontal: Layout.cardPadding,
-    paddingVertical: Spacing.md,
+    paddingVertical: Spacing.sm + 2,
     gap: Spacing.md,
   },
   rowPressed: {
     backgroundColor: Colors.elevatedSurface,
+  },
+  rowDivider: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginLeft: Layout.cardPadding + 34 + Spacing.md,
   },
   rowIcon: {
     width: 34,
@@ -171,10 +272,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  rowIconDanger: {
+    backgroundColor: Colors.dangerMuted,
+    borderColor: Colors.danger,
+  },
+  rowTextBlock: {
+    flex: 1,
+    gap: 1,
+  },
   rowTitle: {
     ...Typography.bodyMedium,
     color: Colors.primaryText,
-    flex: 1,
+  },
+  rowTitleDanger: {
+    color: Colors.danger,
+  },
+  rowSubtitle: {
+    ...Typography.caption,
+    color: Colors.secondaryText,
   },
   rowValue: {
     ...Typography.caption,
@@ -188,12 +303,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     padding: Layout.cardPadding,
     gap: Spacing.sm,
-    marginBottom: Spacing.xl,
-  },
-  privacyHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
+    marginBottom: Spacing.lg,
   },
   infoTitle: {
     ...Typography.bodyMedium,
@@ -201,6 +311,20 @@ const styles = StyleSheet.create({
   },
   infoBody: {
     ...Typography.body,
+    color: Colors.secondaryText,
+  },
+  privacyBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+    paddingTop: Spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
+  privacyText: {
+    flex: 1,
+    ...Typography.caption,
     color: Colors.secondaryText,
   },
   versionContainer: {

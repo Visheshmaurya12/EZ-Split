@@ -1,10 +1,10 @@
-import { DarkTheme, Tabs, ThemeProvider } from 'expo-router';
+import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { BottomTabBar } from '@/components/BottomTabBar';
+import { AppProvider } from '@/context/AppContext';
 import { Colors } from '@/constants/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -31,21 +31,25 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <ThemeProvider value={EZSplitNavigationTheme}>
-        <StatusBar style="light" />
-        <Tabs
-          tabBar={(props) => <BottomTabBar {...props} />}
-          screenOptions={{
-            headerShown: false,
-            lazy: false,
-          }}
-        >
-          <Tabs.Screen name="index" options={{ title: 'Home' }} />
-          <Tabs.Screen name="groups" options={{ title: 'Groups' }} />
-          <Tabs.Screen name="quick-split" options={{ title: 'Quick Split' }} />
-          <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
-        </Tabs>
-      </ThemeProvider>
+      <AppProvider>
+        <ThemeProvider value={EZSplitNavigationTheme}>
+          <StatusBar style="light" />
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: Colors.background },
+              animation: 'slide_from_right',
+            }}
+          >
+            <Stack.Screen name="(tabs)" options={{ animation: 'none' }} />
+            <Stack.Screen name="group/[id]" />
+            <Stack.Screen name="create-group" />
+            <Stack.Screen name="add-expense" />
+            <Stack.Screen name="settlement-plan" />
+            <Stack.Screen name="members" />
+          </Stack>
+        </ThemeProvider>
+      </AppProvider>
     </SafeAreaProvider>
   );
 }

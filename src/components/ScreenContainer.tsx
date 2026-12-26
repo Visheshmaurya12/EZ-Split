@@ -1,8 +1,11 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   StyleSheet,
+  Text,
   View,
   type StyleProp,
   type ViewStyle,
@@ -11,11 +14,11 @@ import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 import { Layout, Spacing } from '@/constants/layout';
 import { Colors, Typography } from '@/constants/theme';
-import { Text } from 'react-native';
 
 export interface ScreenContainerProps {
   children: React.ReactNode;
   scrollable?: boolean;
+  keyboardAvoiding?: boolean;
   isLoading?: boolean;
   loadingText?: string;
   edges?: Edge[];
@@ -25,11 +28,12 @@ export interface ScreenContainerProps {
 
 /**
  * Base layout wrapper for all EZ Split screens.
- * Handles safe areas, dark background, responsive max width, scrolling, and loading state.
+ * Handles safe areas, dark background, keyboard avoidance, responsive max width, and loading state.
  */
 export function ScreenContainer({
   children,
   scrollable = true,
+  keyboardAvoiding = false,
   isLoading = false,
   loadingText = 'Loading...',
   edges = ['top', 'left', 'right'],
@@ -47,21 +51,32 @@ export function ScreenContainer({
     );
   }
 
+  const body = scrollable ? (
+    <ScrollView
+      style={styles.scrollView}
+      contentContainerStyle={[styles.scrollContent, contentContainerStyle]}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+    >
+      <View style={styles.innerContainer}>{children}</View>
+    </ScrollView>
+  ) : (
+    <View style={[styles.nonScrollContent, contentContainerStyle]}>
+      <View style={[styles.innerContainer, styles.flexOne]}>{children}</View>
+    </View>
+  );
+
   return (
     <SafeAreaView edges={edges} style={[styles.safeArea, style]}>
-      {scrollable ? (
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={[styles.scrollContent, contentContainerStyle]}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
+      {keyboardAvoiding ? (
+        <KeyboardAvoidingView
+          style={styles.flexOne}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <View style={styles.innerContainer}>{children}</View>
-        </ScrollView>
+          {body}
+        </KeyboardAvoidingView>
       ) : (
-        <View style={[styles.nonScrollContent, contentContainerStyle]}>
-          <View style={[styles.innerContainer, styles.flexOne]}>{children}</View>
-        </View>
+        body
       )}
     </SafeAreaView>
   );
